@@ -6,7 +6,7 @@
 | Version | 1.1.0 |
 | Date | 2026-12-08 |
 | Baseline | docs/SPECIFICATION.md v1.1.0 |
-| Status | Proposed implementation design; business scope approved |
+| Status | Business scope and D01–D10 approved. Implementation and remaining design choices pending. |
 
 ## 1. Purpose and constraints
 
@@ -20,12 +20,12 @@ Implement the five-screen authenticated employee management system defined in th
 | Database | SQLite with foreign keys enabled |
 | Frontend | Flutter stable, Dart, Material, Web and Android |
 | State / HTTP | Provider (ChangeNotifier), Dio |
-| Authentication | Sanctum bearer tokens, proposed 24-hour lifetime |
+| Authentication | Sanctum bearer tokens, 24-hour lifetime |
 | Authorization | Laravel policies, account-status middleware, field allowlists |
 | Tests | PHPUnit, Flutter Test |
 | Repository | Git monorepo |
 
-Verify SDK and dependency compatibility during setup; commit lockfiles. No separate database server is required.
+Verify SDK and dependency compatibility during setup and commit lockfiles. Sanctum is approved for installation at the separately authorized Phase 3.3 checkpoint. Provider, Dio and Flutter Secure Storage remain planned for the Phase 4.1 approval gate. No separate database server is required.
 
 ```mermaid
 flowchart TD
@@ -136,7 +136,7 @@ Seed one admin and 12–20 fictional employees, including active/inactive and re
 
 ## 6. Authentication and authorization
 
-Public routes: register and login. Protected routes: auth/me, logout and all employee routes. Apply auth:sanctum followed by account-status middleware; apply policies before mutations. JSON errors must not redirect to HTML. Rate-limit public login and registration; proposed limits are five login attempts per minute per normalized email/IP and five registrations per minute per IP, configurable and tested. Never log passwords or bearer tokens.
+Public routes: register and login. Protected routes: auth/me, logout and all employee routes. Apply auth:sanctum followed by account-status middleware; apply policies before mutations. JSON errors must not redirect to HTML. Rate-limit public login and registration; limits are five login attempts per minute per normalized email and IP combination and five registrations per minute per IP. Keep the limits configurable and verify the approved defaults. Never log passwords or bearer tokens.
 
 | Action | Employee | Super Admin |
 | --- | --- | --- |
@@ -144,17 +144,25 @@ Public routes: register and login. Protected routes: auth/me, logout and all emp
 | Create | No (public self-registration is separate) | Yes |
 | Update | Own employee ID only; name/email | Any employee; allowed personal and employment fields |
 | Delete | No | Yes, soft delete |
-| Own identity | Yes | Yes; employee_id null |
+| Own identity | Yes | Yes, with employee_id null |
+
+Super Admin account self-edit is outside scope. The seeded account has no employee profile.
 
 Policy ownership compares authenticated users.id to employees.user_id, not employee ID to user ID. No role promotion API. Registration always assigns employee role and active status. Admin creation also assigns employee role and may choose initial status. Reject injected role, ownership, employee code, eligibility and deleted_at. Registration rejects status. Update rejects forbidden fields with 403 and invalid permitted fields with 422. Empty PATCH is invalid. Password changes are outside scope. Authorization is enforced independently of Flutter.
 
 ### Token lifecycle
 
-Login verifies normalized email and password hash, then current account status before issuing a token. Return generic 401 for invalid credentials or inactive/deleted accounts. Tokens expire after proposed 24 hours; logout revokes current token only. Deactivation and deletion revoke every token of the target user in the same transaction. Reactivation never restores tokens. Middleware checks current status on every protected request, including missing or soft-deleted profiles. No token refresh endpoint.
+Login verifies normalized email and password hash, then current account status before issuing a token. Return generic 401 for invalid credentials or inactive/deleted accounts. Tokens expire 24 hours after issuance; logout revokes current token only. Deactivation and deletion revoke every token of the target user in the same transaction. Reactivation never restores tokens. Middleware checks current status on every protected request, including missing or soft-deleted profiles. No token refresh endpoint.
 
 ### SQLite concurrency
 
-SQLite does not provide row-level SELECT FOR UPDATE semantics. Do not rely on Eloquent lockForUpdate alone. Proposed implementation: serialize token issuance and account-state mutations using a SQLite write transaction that acquires the write lock before reading account status (e.g. supported IMMEDIATE transaction configuration or an explicitly tested equivalent). Keep transactions short; use bounded busy handling and rollback on failure. Recheck credentials/account state inside the serialized operation before issuing tokens. Use the same serialization for deactivation, deletion and reactivation. Verify actual Laravel/SQLite transaction support in setup; do not mix unmanaged SQL transactions with Laravel transaction bookkeeping. If unsupported, select and test an equivalent approach before implementation. Test concurrent login/deactivation using independent connections to a file-backed database. Middleware rejects tokens for inactive accounts even if a race occurs. Requests already authorized before deactivation may finish; new requests after commit must fail. Do not claim concurrency guarantees until verified.
+Investigate serialization at Phase 3.3 and complete concurrency verification at Phase 3.6. In installed Laravel 12.75.0, the SQLite connection explicitly uses the configured transaction mode to begin transactions on PHP 8.4 and newer. On PHP 8.3 it calls PDO's beginTransaction(). Changing transaction_mode to IMMEDIATE alone is insufficient on the approved stack.
+
+SQLite has no row-level SELECT FOR UPDATE semantics. Do not rely on lockForUpdate() or issue BEGIN IMMEDIATE blindly inside Laravel DB::transaction(). Investigate an approach compatible with PHP 8.3 and Laravel transaction bookkeeping. An appropriate write before the account-status check is one candidate for acquiring SQLite's write lock. The mechanism remains pending approval. Keep transactions short, handle lock contention with bounded retries where appropriate, and roll back failed operations.
+
+Check credentials and current account status inside the serialized operation before issuing a token. Coordinate login with deactivation, reactivation and soft deletion. Deactivation and soft deletion must revoke all target tokens in the same transaction as the state change. Keep the current-account-status middleware as defense in depth. Requests authorized before deactivation may finish. New protected requests after commit must reject the inactive account.
+
+Verify both login/deactivation orderings, all-token revocation, stale-token prevention after reactivation, relevant login/soft-deletion behavior and concurrent duplicate-email registration. Use isolated file-backed SQLite with independent connections or processes. In-memory tests cover ordinary feature behavior but cannot verify concurrency.
 
 ## 7. Transactional workflows
 
@@ -191,7 +199,7 @@ Admin confirms deletion in UI. Backend policy authorizes; within transaction set
 
 Use one UTC reference date per request. Compare reference date strictly after the fifth calendar anniversary, with February 29 clamped to February 28 in non-leap years. Compute completed years and remaining completed months independently of eligibility; do not use integer years >5 or fixed day counts. Reject future dates on writes and fail safely on invalid persisted dates. Inactive tenure is elapsed time since joining, not actual duration of employment.
 
-Directory eagerly loads user relation, excludes soft-deleted employees, includes inactive employees, sorts by employee_code. For the bounded demo dataset, compute eligibility once per employee and apply optional literal case-insensitive search (name/code/department), status and long-serving filters in memory. Summary counts use unfiltered non-deleted dataset. Return empty array on no matches. No pagination in scope; for large datasets use indexed database filtering, pagination and a tested equivalent anniversary predicate. No performance claims without measurements.
+Directory eagerly loads user relation, excludes soft-deleted employees, includes inactive employees, sorts by employee_code. For the bounded demo dataset, compute eligibility once per employee and apply P1 queries in memory. Search uses literal case-insensitive substring matching across name, code and department. The separate optional department string uses case-insensitive exact matching after trimming. Validate supplied department values against the existing employee department field limit and API contract §6.1. Omission adds no department restriction. Combine search, department, status and long-serving conditions with AND. P0 returns data independently of summary metadata, including an empty array for an empty directory. With P1, summary counts use the unfiltered non-deleted dataset, including when a valid department filter matches no records and the data array is empty. No pagination in scope; for large datasets use indexed database filtering, pagination and a tested equivalent anniversary predicate. No performance claims without measurements.
 
 ## 9. API boundary
 
@@ -254,17 +262,31 @@ Android: use platform secure storage for bearer token; validate restored token v
 
 ## 13. UI state and data synchronization
 
-Default directory lists all non-deleted employees. Green tint/border plus textual label only when is_long_serving=true; other status labels neutral. Do not recalculate tenure on device. P1 responsive breakpoint 768 logical pixels: mobile cards and desktop table; verify 360/1280 widths. P1 search debounce 300 ms, cancel obsolete requests and use request generation checks. Preserve existing data on refresh failure with visible retry; distinguish empty dataset from no matches. After successful mutation refresh current filters and summary; explain when filters hide a new/updated record. If mutation succeeds but refresh fails, report saved state and retry refresh, not a failed mutation. Map 422 errors to form fields, 403 to permission feedback, 404 to missing-record feedback. No optimistic writes or automatic mutation retries.
+Default directory lists all non-deleted employees. Green tint/border plus textual label only when is_long_serving=true; other status labels neutral. Do not recalculate tenure on device. P1 responsive breakpoint 768 logical pixels: mobile cards and desktop table; verify 360/1280 widths. P1 search debounce 300 ms, cancel obsolete requests and use request generation checks. Preserve existing data on refresh failure with visible retry; distinguish empty dataset from no matches. After a successful mutation refresh the directory. With P1, preserve the department and other filters, refresh the unfiltered summary, and explain when a filter hides a new or updated record. If mutation succeeds but refresh fails, report saved state and retry refresh, not a failed mutation. Map 422 errors to form fields, 403 to permission feedback, 404 to missing-record feedback. No optimistic writes or automatic mutation retries.
 
 ## 14. Environment and security
 
-| Environment | Proposed API base URL |
+| Environment | API base URL |
 | --- | --- |
 | Flutter Web | http://127.0.0.1:8000/api/v1 |
 | Android emulator | http://10.0.2.2:8000/api/v1 |
 | Physical device | Explicit developer host LAN URL, if tested |
 
-Use configurable build-time API URL (dart-define). Proposed web dev origin http://localhost:8080; restrict CORS to exact configured origin(s), required methods and headers; bearer mode needs no credentialed cookies. Document consistent localhost/127.0.0.1 usage. Android INTERNET permission and debug-only cleartext allowance for local HTTP; production requires HTTPS. Bind backend locally unless device testing requires controlled LAN access. Keep APP_KEY and local credentials out of Git; use .env.example. Disable debug error exposure for reviewer-facing API. Rate-limit public auth, validate all inputs, use parameterized Eloquent queries, and redact sensitive logs. Public self-registration accepts unverified employment claims; do not deploy with real data or public access. No email verification or password reset in scope.
+Use configurable build-time API URL (dart-define). Laravel runs at http://127.0.0.1:8000. Flutter Web runs at http://localhost:3000, the exact allowed local Web CORS origin. Restrict CORS to required methods and headers. Bearer mode needs no credentialed cookies. Android INTERNET permission and debug-only cleartext allowance for local HTTP; production requires HTTPS. Bind backend locally unless device testing requires controlled LAN access. Keep APP_KEY and local credentials out of Git; use .env.example. Disable debug error exposure for reviewer-facing API. Rate-limit public auth, validate all inputs and use parameterized Eloquent queries. Redact Authorization headers and other sensitive request data from backend and Flutter logging. Never log plaintext passwords, bearer tokens, password hashes or stored token hashes. Flutter debugging output must also omit authentication secrets. Only the successful login response may contain the newly issued plaintext token. Public self-registration accepts unverified employment claims; do not deploy with real data or public access. No email verification or password reset in scope.
+
+Run the local development servers from separate shells.
+
+```bash
+cd backend
+php8.3 artisan serve --host=127.0.0.1 --port=8000
+```
+
+```bash
+cd frontend
+flutter run -d chrome --web-hostname=localhost --web-port=3000
+```
+
+Run all Laravel and Composer commands with PHP 8.3. Use `php8.3 "$(command -v composer)"` followed by Composer arguments. API connectivity, CORS configuration and Android HTTP configuration remain pending implementation.
 
 ## 15. Testing and traceability
 
@@ -279,22 +301,15 @@ Use configurable build-time API URL (dart-define). Proposed web dev origin http:
 | Flutter | FR-03,05–06,20–23 | Widget/provider tests, five screens, guards, errors |
 | Setup/security | NFR-03–11, AT-19,21,46 | Fresh clone, secret review, Android/Web smoke tests |
 
-Run backend tests (php artisan test), Flutter tests (flutter test), and static analysis (flutter analyze). Test real integration with both roles and two employee accounts. Verify status changes revoke all sessions and inactive records remain visible to other users. Record actual commands/results and untested platforms in TEST_CASES.md and AI development log. No tests executed yet.
+Run backend tests (php8.3 artisan test), Flutter tests (flutter test), and static analysis (flutter analyze). Test real integration with both roles and two employee accounts. Verify status changes revoke all sessions and inactive records remain visible to other users. Record actual commands/results and untested platforms in TEST_CASES.md and AI development log. Business acceptance tests remain Not Run. See the AI development log for developer-reported scaffold checks.
 
 ## 16. Implementation order and exit gates
 
-1. Align API contract, agent instructions and test plan with specification; commit docs.
-2. Initialize Laravel/Flutter and verify SDKs, SQLite, local connectivity and transaction configuration.
-3. Implement schema, factories, seeders and tenure unit tests.
-4. Implement auth, account-status middleware and policies; verify direct API authorization.
-5. Implement transactional CRUD and directory; verify revocation and concurrency.
-6. Implement five Flutter screens, session management and integration; verify P0 workflows.
-7. Add P1 search/filter/summary/responsive enhancements if time permits.
-8. Run tests, fresh-clone setup, review AI diffs, document limitations and submit.
+The specification §15 owns the full roadmap and AGENTS.md owns the approval gates. Phase 2.10 reviews the initial scaffolding before any authorized commit. Phase 3.1–3.2 delivers schema, models, factories, seeds and tenure tests. Phase 3.3 investigates SQLite serialization and implements auth/account creation after approval. Phase 3.4–3.5 covers directory, authorization, CRUD and token revocation. Phase 3.6 verifies the backend contract and concurrency before review. Phase 4 covers the five Flutter screens and frontend tests, Phase 5 integrates the real API, and Phase 6 verifies acceptance and reviews code. Phase 7 covers documentation and submission. Phase 8 covers interview preparation. Implement P1 only after the relevant P0 checks pass and the developer approves the enhancement work.
 
 ## 17. Decisions and trade-offs
 
-SQLite simplifies review but serializes writes; concurrency must be verified, not assumed. Separate users/employees preserves auth boundaries but requires transactional writes. Sanctum avoids custom JWT lifecycle complexity; web memory tokens sacrifice persistence. Server-owned eligibility avoids duplicate business rules. In-memory filtering is limited to the small demo dataset. Soft deletion preserves records but reserves emails indefinitely and has no restore flow. Public registration is intentionally unverified. Additional proposed defaults in this revision: random employee code format, rate-limit values, session generation guards, offline logout behavior and route naming. These are not HR requirements. Exact package versions, router choice and SQLite transaction mechanism remain setup verification items. Any material change requires updating specification and dependent documents before coding.
+SQLite simplifies review but serializes writes; concurrency must be verified, not assumed. Separate users/employees preserves auth boundaries but requires transactional writes. Sanctum avoids custom JWT lifecycle complexity; web memory tokens sacrifice persistence. Server-owned eligibility avoids duplicate business rules. In-memory filtering is limited to the small demo dataset. Soft deletion preserves records but reserves emails indefinitely and has no restore flow. Public registration is intentionally unverified. Additional proposed defaults in this revision: random employee code format, session generation guards and route naming. These are not HR requirements. Exact package versions and router choice remain open. The SQLite transaction mechanism is a Phase 3.3 design decision, with verification due in 3.6. Any material change requires updating specification and dependent documents before coding.
 
 ## 18. Version history
 

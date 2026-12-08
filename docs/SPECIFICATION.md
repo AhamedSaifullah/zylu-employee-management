@@ -6,7 +6,7 @@
 | Assessment | AI-Native Full-Stack Engineer (Flutter + PHP) |
 | Version | 1.1.0 |
 | Date | 2026-12-08 |
-| Status | Business scope approved; technical defaults proposed |
+| Status | Business scope and D01–D10 approved. Implementation verification pending. |
 | Repository | zylu-employee-management |
 
 ## 1. Purpose and source requirements
@@ -19,9 +19,9 @@ The candidate's HR clarification requires at least five Flutter screens (Login, 
 
 P0: authentication, registration, authorization, five screens, employee create/read/update/soft-delete, eligibility, seed data, loading/error/empty states, validation, automated core tests and setup documentation.
 
-P1: search, filters, workforce summaries, responsive web/mobile layout, refresh, additional tests. Implement after P0 or document deferral.
+P1: search, department and employment-status filtering, the active long-serving filter, directory query validation, workforce summaries, filter-preserving refresh, enhanced responsive web/mobile layout and additional tests. P0 refreshes the directory after successful mutations and works without summary metadata. Implement P1 only after the relevant P0 functionality is verified and the developer authorizes the work. Document deferred enhancements.
 
-Out of scope: payroll, attendance, leave, uploads, production hosting, microservices, runtime AI features, pagination, password recovery, email verification, registration approval, role administration, restoring or permanently deleting employees. Use fictional data only.
+Out of scope: payroll, attendance, leave, uploads, production hosting, microservices, runtime AI features, pagination, password recovery, email verification, registration approval, Super Admin account management and self-edit, role administration, restoring or permanently deleting employees. Use fictional data only.
 
 ## 3. Actors and authorization
 
@@ -30,7 +30,7 @@ Out of scope: payroll, attendance, leave, uploads, production hosting, microserv
 | Login / register | Yes | No | No |
 | View directory and employee details | No | Yes | Yes |
 | View own account | No | Yes | Yes |
-| Edit own personal details | No | Yes | Yes |
+| Edit own employee name and email | No | Yes | No |
 | Edit another employee | No | No | Yes |
 | Change employment details/status | No | No | Yes |
 | Add employee | No | No | Yes |
@@ -69,7 +69,7 @@ All authenticated permissions require a valid token and an active, non-deleted e
 | AI agent | Codex primary; equivalent agents permitted |
 | Repository | Git monorepo: backend/, frontend/, docs/ |
 
-Flutter screens → providers → repositories/Dio → Laravel middleware/routes/controllers → services/policies/Eloquent → SQLite. API resources serialize approved fields. Laravel owns eligibility and authorization. Verify SDK versions and commit lockfiles. Architecture and API contract must be updated to align with this revision before implementation.
+Flutter screens → providers → repositories/Dio → Laravel middleware/routes/controllers → services/policies/Eloquent → SQLite. API resources serialize approved fields. Laravel owns eligibility and authorization. Verify SDK versions and commit lockfiles. The architecture and API contract define the approved local environment and the interface for this revision. Sanctum installation is approved specifically for the separately authorized Phase 3.3 checkpoint.
 
 ## 6. Data model
 
@@ -136,7 +136,7 @@ Employee may change own name and email only. Super Admin may change employee nam
 
 ### BR-08 — Authentication lifecycle
 
-Login checks credentials and account eligibility before issuing a token. Invalid credentials or inactive/deleted accounts return a generic 401. Logout revokes current token. Deactivation or soft deletion revokes all tokens atomically with the state change. Protected middleware checks current account status on every request, including tokens issued before a concurrent status change; serialize account state changes and token issuance as needed. Reactivation does not restore tokens. Proposed token lifetime: 24 hours. Expired/revoked tokens return 401. Flutter clears local authentication on protected-request 401 and returns to Login; 403 does not log out the user.
+Login checks credentials and account eligibility before issuing a token. Invalid credentials or inactive/deleted accounts return a generic 401. Logout revokes current token. Deactivation or soft deletion revokes all tokens atomically with the state change. Protected middleware checks current account status on every request, including tokens issued before a concurrent status change; serialize account state changes and token issuance as needed. Reactivation does not restore tokens. Tokens expire 24 hours after issuance. Login allows five attempts per minute per normalized email and IP combination. Registration allows five attempts per minute per IP. Expired/revoked tokens return 401. Flutter clears local authentication on protected-request 401 and returns to Login; 403 does not log out the user.
 
 ### BR-09 — Deletion
 
@@ -168,7 +168,7 @@ Self-registration accepts self-reported department, designation and joining date
 | FR-05 | P0 | Distinct loading and empty states. |
 | FR-06 | P0 | Readable errors and retry; no stack traces or false empty success. |
 | FR-07 | P1 | Case-insensitive literal substring search by name, code or department; trim input. |
-| FR-08 | P1 | All, Active, Inactive, Active >5 years filters combine with search. |
+| FR-08 | P1 | Combine search with supplied filters using AND. Include a case-insensitive exact department filter, All/Active/Inactive status and the Active >5 years filter. Reset restores the default unfiltered directory. |
 | FR-09 | P1 | Total, active, inactive and eligible counts reflect unfiltered non-deleted dataset. |
 | FR-10 | P1 | Refresh preserves filters and retrieves latest data. |
 | FR-11 | P1 | Responsive table/list and mobile cards without overflow. |
@@ -201,9 +201,9 @@ Detailed API_CONTRACT.md will define exact payloads and schemas; this section is
 | PATCH | /employees/{id} | Owner or Super Admin | 200 |
 | DELETE | /employees/{id} | Super Admin | 204 |
 
-Registration/add fields: name, email, department, designation, joining_date, password, password_confirmation; admin add additionally accepts is_active. Login: email, password. Proposed password minimum eight characters, maximum 72 bytes for bcrypt compatibility; confirmation required on creation. Normalize email and trim text; enforce lengths in schema. PATCH accepts only role-authorized fields; reject empty updates. IDs refer to employees.id, not users.id.
+Registration/add fields: name, email, department, designation, joining_date, password, password_confirmation; admin add additionally accepts is_active. Login: email, password. Password minimum eight characters, maximum 72 UTF-8 bytes for bcrypt compatibility; confirmation required on creation. Normalize email and trim text; enforce lengths in schema. PATCH accepts only role-authorized fields; reject empty updates. IDs refer to employees.id, not users.id.
 
-Login response includes bearer token, expiry and user identity/role/employee_id (null for Super Admin). /auth/me returns identity without token. Employee resource includes id, employee_code, name, email, department, designation, joining_date (YYYY-MM-DD), is_active, tenure_years, tenure_months, is_long_serving. Never return passwords or token hashes. List response has data array and optional summary metadata; deterministic ordering by employee_code. Query parameters: search (max 150), status (all/active/inactive), long_serving (true/false; true restricts eligible, false imposes no eligibility restriction). Invalid query values return 422. Empty list returns 200 with empty array.
+Login response includes bearer token, expiry and user identity/role/employee_id (null for Super Admin). /auth/me returns identity without token. Employee resource includes id, employee_code, name, email, department, designation, joining_date (YYYY-MM-DD), is_active, tenure_years, tenure_months, is_long_serving. Never return passwords or token hashes. P0 lists employees in deterministic employee_code order and returns 200 with an empty data array when there are no employees. P0 clients can consume the response without meta.summary. Once the P1 summary is implemented, counts cover the unfiltered non-deleted workforce. P1 query parameters include search (max 150), department, status (all/active/inactive) and long_serving (true restricts to eligible employees, false adds no restriction). Search uses literal case-insensitive substring matching across name, code and department. The optional department string is trimmed and matches the exact department name case-insensitively. Omission leaves all departments eligible for the results. Reject malformed, blank or overlong department values with 422 using the existing employee department field limit. Combine all supplied conditions with AND. A valid unmatched department returns 200 with an empty data array and preserves any unfiltered summary. See API contract §6.1.
 
 Errors: 401 unauthenticated/invalid login; 403 forbidden; 404 missing/deleted employee; 422 validation; 429 rate limit; 500 generic unexpected failure. JSON message and field errors where applicable. 204 responses have no body. Protected calls use Authorization: Bearer token and Accept: application/json. No credentials in URLs or logs.
 
@@ -213,15 +213,17 @@ Errors: 401 unauthenticated/invalid login; 403 forbidden; 404 missing/deleted em
 | --- | --- | --- |
 | Login | Guest | Email/password, validation, errors, link to registration |
 | Registration | Guest | Personal/employment fields, date picker, password confirmation; success returns to Login |
-| Employee Listing | Authenticated | All employees, eligibility legend, own profile action, logout; admin add/edit/delete actions; optional filters/summary |
+| Employee Listing | Authenticated | All employees, eligibility legend, own profile action, logout; admin add/edit/delete actions; P1 filters/summary |
 | Edit Employee | Owner or Super Admin | Pre-filled form; role-restricted fields; admin status control; save/cancel; Super Admin delete confirmation |
 | Add Employee | Super Admin | Employee and initial credential form; status defaults active; save/cancel |
 
-Super Admin has no employee profile; omit own employee edit action. Employees see edit only for their own record. Route guards protect direct navigation; backend remains authoritative. Reuse form widgets without merging the five distinct screens. Confirm deletion with employee name and irreversible-in-demo warning. Show success only after API confirmation. On mutation success reload list and summary; if a filter hides a new record, explain or reset filter. Disable repeated submissions while pending.
+Super Admin has no employee profile; omit own employee edit action. Employees see edit only for their own record. Route guards protect direct navigation; backend remains authoritative. Reuse form widgets without merging the five distinct screens. Confirm deletion with employee name and irreversible-in-demo warning. Show success only after API confirmation. On mutation success reload the directory. With P1 enabled, refresh the summary and explain or reset any filter that hides a new record. Disable repeated submissions while pending.
 
-Use Material components, readable contrast, green tint/border plus textual eligibility label; neutral status labels for other records. Loading, empty dataset, no matches, error and retry states are distinct. Proposed responsive breakpoint 768 logical pixels; verify 360 and 1280 widths. Debounce server search 300 ms and prevent stale responses. Preserve data on refresh failure with visible error. Clear cached employee data on logout or session expiry.
+Use Material components, readable contrast, green tint/border plus textual eligibility label; neutral status labels for other records. Loading, empty dataset, no matches, error and retry states are distinct. Proposed responsive breakpoint 768 logical pixels; verify 360 and 1280 widths. For P1, debounce server search 300 ms and prevent stale responses. Preserve data on refresh failure with visible error. Clear cached employee data on logout or session expiry.
 
 ## 11. Non-functional requirements
+
+Local Laravel runs at `http://127.0.0.1:8000`, and Flutter Web runs at `http://localhost:3000`, the allowed local Web CORS origin. The Web API base URL is `http://127.0.0.1:8000/api/v1`. The Android emulator API base URL is `http://10.0.2.2:8000/api/v1`. Use the commands in architecture §14, with explicit PHP 8.3 for Laravel and Composer. API connectivity, CORS configuration and Android HTTP configuration remain pending.
 
 | ID | Requirement |
 | --- | --- |
@@ -248,32 +250,32 @@ All tests are planned, not executed. P1 cases apply if implemented.
 | ID | Trace | Scenario / expected outcome |
 | --- | --- | --- |
 | AT-01 | FR-01,12 | Authenticated seeded list returns all non-deleted records once. |
-| AT-02 | BR-01, FR-03 | Active >5 years: true and green label. |
+| AT-02 | BR-01, FR-03 | Backend verifies eligibility and a true is_long_serving flag for an active employee past five years. Flutter verifies green highlighting and the textual indicator. |
 | AT-03 | BR-01 | Exactly five years: false. |
 | AT-04 | BR-01 | Five years plus one day: true. |
 | AT-05 | BR-01 | One day short: false. |
-| AT-06 | BR-03 | Inactive long-serving: visible, neutral. |
-| AT-07 | BR-03 | Inactive recent: visible, neutral. |
+| AT-06 | BR-03 | Backend returns the inactive long-serving employee with false eligibility. Flutter renders neutral styling. |
+| AT-07 | BR-03 | Backend returns the inactive recent employee with false eligibility. Flutter renders neutral styling. |
 | AT-08 | BR-02 | Joined 2020-02-29; 2025-02-28 false, 2025-03-01 true. |
 | AT-09 | BR-05 | Invalid/future date rejected on create and edit. |
 | AT-10 | FR-02, BR-04 | Correct response types and calendar tenure. |
 | AT-11 | FR-05 | Loading state visible. |
-| AT-12 | FR-05 | Empty authenticated directory: 200 and empty UI. |
+| AT-12 | FR-05 | Backend verifies 200 with an empty data array and no metadata dependency. Flutter verifies the empty-state presentation. |
 | AT-13 | FR-06 | Timeout/error then retry success. |
-| AT-14 | FR-07 | Mixed case, whitespace and literal wildcard search. |
-| AT-15 | FR-08 | Combined filters and reset correct. |
-| AT-16 | API 9 | Invalid query returns 422. |
-| AT-17 | FR-09 | Summary unchanged by filters; excludes deleted. |
-| AT-18 | FR-10,23 | Refresh/mutation updates list and summary. |
+| AT-14 | FR-07 | Verify trimmed, case-insensitive literal substring search across name, code and department, including literal wildcard characters. |
+| AT-15 | FR-08 | Verify exact department matching regardless of case, trimming of surrounding whitespace, omission leaving departments unrestricted, AND with search and other filters, and 200 with an empty data array for a valid unmatched department. Flutter verifies reset restores the default unfiltered directory. |
+| AT-16 | API contract §6.1 | P1 invalid directory queries return 422 with validation errors. Include department arrays, objects, empty or whitespace-only values, and values exceeding the employee department field limit. |
+| AT-17 | FR-09 | Summary counts exclude deleted employees and remain unchanged under filters, including department filters that match employees or return an empty data array. |
+| AT-18 | FR-10,23 | P0 backend returns updated directory data after mutation, and Flutter refreshes the list on success. With P1, verify the department and other filters are preserved after successful mutations and the refreshed summary still counts the unfiltered workforce. |
 | AT-19 | FR-11 | Mobile and desktop no overflow. |
-| AT-20 | FR-07–08 | Rapid searches: latest selection wins. |
+| AT-20 | FR-07–08 | Flutter keeps the latest selection and ignores obsolete responses during rapid searches. |
 | AT-21 | NFR-04,08 | Fresh clone runs using README. |
 | AT-22 | FR-03 | Widget highlights eligible only. |
 | AT-23 | BR-02 | Advance frozen date: eligibility changes without write. |
 | AT-24 | FR-13 | Valid admin and employee login returns token and role. |
 | AT-25 | BR-08 | Wrong password, inactive/deleted login returns generic 401. |
 | AT-26 | FR-14 | Registration creates active employee and hashed user, login works. |
-| AT-27 | BR-06 | Duplicate normalized email returns 422, no partial records. |
+| AT-27 | BR-06 | Duplicate normalized email, including concurrent registration, returns 422 without partial records. |
 | AT-28 | BR-06 | Failed profile insert rolls back user creation. |
 | AT-29 | FR-21 | Guest list/detail/mutation/me/logout rejected 401. |
 | AT-30 | FR-16 | Admin creates employee; employee POST returns 403. |
@@ -281,19 +283,19 @@ All tests are planned, not executed. P1 cases apply if implemented.
 | AT-32 | FR-21 | Employee edits another employee: 403, unchanged DB. |
 | AT-33 | BR-07 | Owner attempts status/date/role/code update: 403, unchanged DB. |
 | AT-34 | FR-17 | Admin changes joining date; eligibility recalculated. |
-| AT-35 | FR-18 | Deactivate: all existing tokens revoked; login blocked; record visible neutral. |
+| AT-35 | FR-18 | Backend verifies deactivation revokes all tokens, blocks login and keeps the record visible with false eligibility. Flutter verifies neutral styling. |
 | AT-36 | FR-18 | Reactivate: fresh login succeeds, old tokens fail. |
-| AT-37 | FR-19 | Admin soft-delete retains DB rows, excludes directory/detail/summary, revokes tokens. |
+| AT-37 | FR-19 | Backend soft-delete retains rows, excludes the employee from list/detail and revokes tokens. With P1, verify exclusion from summary counts. |
 | AT-38 | FR-21 | Employee delete returns 403; record unchanged. |
 | AT-39 | FR-15 | Logout revokes current token; other valid sessions unaffected. |
-| AT-40 | BR-08 | Expired/revoked token returns 401; client clears state and routes Login. |
+| AT-40 | BR-08 | Backend verifies protected 401 for expired or revoked tokens. Flutter clears authentication and directory state and routes to Login. |
 | AT-41 | BR-06 | Registration role/status injection rejected; no admin creation. |
 | AT-42 | FR-20 | Five screens reachable by correct roles; forbidden routes guarded. |
 | AT-43 | FR-22 | Field errors displayed; pending submit disabled. |
 | AT-44 | FR-19 | Cancel delete leaves data unchanged; confirm calls API. |
 | AT-45 | BR-09 | Deleted ID detail/update/delete returns 404 for admin; email remains reserved. |
-| AT-46 | NFR-03 | API responses/logs omit password/token hashes and credentials. |
-| AT-47 | BR-08 | Concurrent login/deactivation cannot leave usable inactive session. |
+| AT-46 | NFR-03 | API responses never expose plaintext passwords, password hashes or stored token hashes. Only a successful login response may contain the newly issued plaintext bearer token. Backend logs must never contain plaintext bearer tokens, passwords, password hashes or stored token hashes. Flutter logs and debugging output must never contain authentication secrets. Redact Authorization headers and other sensitive request data from logging. Permission to return a token at login never permits logging it. |
+| AT-47 | BR-08 | File-backed SQLite verifies both login/deactivation orderings, all-token revocation and rejection of inactive sessions. Old tokens fail after reactivation. Verify relevant concurrent soft deletion as well. |
 | AT-48 | FR-23 | Failed mutation preserves prior UI data and reports error. |
 | AT-49 | FR-21 | Authenticated employee can read another non-deleted employee. |
 | AT-50 | BR-07 | Duplicate email on edit returns 422; transaction unchanged. |
@@ -313,16 +315,50 @@ AI is a development tool, not a runtime feature. Developer remains accountable a
 
 ## 15. Implementation sequence
 
-| Phase | Deliverable | Exit criterion |
-| --- | --- | --- |
-| 1 | Specification, architecture, API contract, agent instructions | Documents consistent and committed |
-| 2 | Laravel/Flutter setup | Both projects start |
-| 3 | Schema, seeders, tenure service | Migration and unit tests pass |
-| 4 | Auth and policies | Login/register/logout and access tests pass |
-| 5 | Employee CRUD and listing API | Transaction, revocation and feature tests pass |
-| 6 | Five Flutter screens and integration | Role-based workflows work end-to-end |
-| 7 | P1 enhancements | Verified or deferred explicitly |
-| 8 | Review, tests, README, submission | Definition of done satisfied |
+| Phase | Scope |
+| --- | --- |
+| 0 | Requirements Analysis and Clarification |
+| 1 | Specification and Architecture |
+| 2 | Project and Environment Setup |
+| 3 | Laravel Backend Development |
+| 4 | Flutter Frontend Development |
+| 5 | End-to-End API Integration |
+| 6 | Acceptance Testing and Code Review |
+| 7 | Documentation and GitHub Submission |
+| 8 | Technical Interview Preparation |
+
+### Phase 2 checkpoints
+
+- 2.1 — Verify project structure and documentation.
+- 2.2 — Verify development environment.
+- 2.3 — Initialize Git and connect personal GitHub.
+- 2.4 — Commit approved planning documentation.
+- 2.5 — Initialize Laravel backend.
+- 2.6 — Initialize Flutter frontend.
+- 2.7 — Verify both applications independently.
+- 2.8 — Development connectivity conventions and Git verification.
+- 2.9 — Codex onboarding and review.
+- 2.9.1 — Documentation reconciliation.
+- 2.10 — Review and commit initial framework scaffolding.
+
+### Phase 3 checkpoints
+
+- 3.1 — Database schema, models and factories.
+- 3.2 — Synthetic seed data and tenure calculation.
+- 3.3 — Authentication and account creation, including the SQLite serialization investigation.
+- 3.4 — Employee directory and authorization.
+- 3.5 — Employee CRUD and token revocation.
+- 3.6 — Backend testing and concurrency verification.
+
+### Phase 4 checkpoints
+
+- 4.1 — Foundation and dependencies.
+- 4.2 — Login and registration.
+- 4.3 — Employee directory.
+- 4.4 — Add and edit employee.
+- 4.5 — Frontend testing.
+
+Follow the approval gates in AGENTS.md. Phase 2.10 requires review and explicit commit authorization. Stop for approval after 3.2, 3.6 and the subsequent implementation gates. P1 requires verified relevant P0 functionality and developer approval. Roadmap approval does not authorize implementation.
 
 ## 16. Definition of done
 
@@ -342,7 +378,7 @@ AI is a development tool, not a runtime feature. Developer remains accountable a
 
 ## 17. Assumptions and change control
 
-Approved business decisions are recorded in sections 1, 3 and 7. Technical defaults not explicitly approved: separate users/employees, admin without employee profile, SQLite, Sanctum, 24-hour tokens, memory-only web session, Android secure storage, registration returning to Login, immutable employee codes, reserved deleted emails, no restoration/password reset, UTC and February 28 anniversary convention. Self-registration employment information is unverified by design. These defaults may be revised before implementation. The previous architecture v1.0.0 is obsolete for authentication and CRUD and must be revised before coding. No implementation or test execution is claimed.
+Approved business decisions are recorded in sections 1, 3 and 7. D10 approves the P1 department filter interface in API contract §6.1. D01–D09 approve the local development conventions, priority split, Super Admin scope, acceptance responsibilities, SQLite investigation constraints, Sanctum dependency, authentication defaults, roadmap and documentation ownership. The specific SQLite serialization mechanism and unrelated technical defaults remain subject to review. Separate users and employees, immutable codes, reserved deleted emails and UTC/leap-day handling remain as documented. Self-registration uses unverified employment information. Business implementation and acceptance verification are pending.
 
 Material changes require updating this specification, affected tests and dependent documents before coding.
 

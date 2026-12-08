@@ -1,6 +1,6 @@
 # TEST_CASES.md — Verification plan
 
-Status: planned; no tests executed. References: SPECIFICATION.md, ARCHITECTURE.md, API_CONTRACT.md.
+Status: acceptance plan reconciled under D01–D10. All business acceptance tests are Not Run. Default framework tests are scaffold checks. References: SPECIFICATION.md, ARCHITECTURE.md, API_CONTRACT.md.
 
 ## Setup and fixtures
 
@@ -11,32 +11,32 @@ Use isolated SQLite test databases, fictional users and frozen UTC dates. Create
 | ID | Trace | Scenario / expected outcome | Test layer | Status |
 |---|---|---|---|---|
 | AT-01 | FR-01,12 | Authenticated seeded list returns all non-deleted records once. | Backend feature | Not run |
-| AT-02 | BR-01, FR-03 | Active >5 years: true and green label. | Backend unit | Not run |
+| AT-02 | BR-01, FR-03 | Backend verifies eligibility and a true is_long_serving flag for an active employee past five years. Flutter verifies green highlighting and the textual indicator. | Backend unit and feature + Flutter widget | Not run |
 | AT-03 | BR-01 | Exactly five years: false. | Backend unit | Not run |
 | AT-04 | BR-01 | Five years plus one day: true. | Backend unit | Not run |
 | AT-05 | BR-01 | One day short: false. | Backend unit | Not run |
-| AT-06 | BR-03 | Inactive long-serving: visible, neutral. | Backend feature | Not run |
-| AT-07 | BR-03 | Inactive recent: visible, neutral. | Backend feature | Not run |
+| AT-06 | BR-03 | Backend returns the inactive long-serving employee with false eligibility. Flutter renders neutral styling. | Backend feature + Flutter widget | Not run |
+| AT-07 | BR-03 | Backend returns the inactive recent employee with false eligibility. Flutter renders neutral styling. | Backend feature + Flutter widget | Not run |
 | AT-08 | BR-02 | Joined 2020-02-29; 2025-02-28 false, 2025-03-01 true. | Backend unit | Not run |
 | AT-09 | BR-05 | Invalid/future date rejected on create and edit. | Backend feature | Not run |
 | AT-10 | FR-02, BR-04 | Correct response types and calendar tenure. | Backend feature | Not run |
 | AT-11 | FR-05 | Loading state visible. | Flutter widget/state | Not run |
-| AT-12 | FR-05 | Empty authenticated directory: 200 and empty UI. | Backend feature | Not run |
+| AT-12 | FR-05 | Backend verifies 200 with an empty data array and no metadata dependency. Flutter verifies the empty-state presentation. | Backend feature + Flutter widget/state | Not run |
 | AT-13 | FR-06 | Timeout/error then retry success. | Flutter widget/state | Not run |
-| AT-14 | FR-07 | Mixed case, whitespace and literal wildcard search. | Backend feature | Not run (P1) |
-| AT-15 | FR-08 | Combined filters and reset correct. | Backend feature | Not run (P1) |
-| AT-16 | API 9 | Invalid query returns 422. | Backend feature | Not run (P1) |
-| AT-17 | FR-09 | Summary unchanged by filters; excludes deleted. | Backend feature | Not run (P1) |
-| AT-18 | FR-10,23 | Refresh/mutation updates list and summary. | Backend feature | Not run |
+| AT-14 | FR-07 | Verify trimmed, case-insensitive literal substring search across name, code and department, including literal wildcard characters. | Backend feature | Not run (P1) |
+| AT-15 | FR-08 | Verify exact department matching regardless of case, trimming of surrounding whitespace, omission leaving departments unrestricted, AND with search and other filters, and 200 with an empty data array for a valid unmatched department. Flutter verifies reset restores the default unfiltered directory. | Backend feature + Flutter widget/state | Not run (P1) |
+| AT-16 | API contract §6.1 | P1 invalid directory queries return 422 with validation errors. Include department arrays, objects, empty or whitespace-only values, and values exceeding the employee department field limit. | Backend feature | Not run (P1) |
+| AT-17 | FR-09 | Summary counts exclude deleted employees and remain unchanged under filters, including department filters that match employees or return an empty data array. | Backend feature | Not run (P1) |
+| AT-18 | FR-10,23 | P0 backend returns updated directory data after mutation, and Flutter refreshes the list on success. With P1, verify the department and other filters are preserved after successful mutations and the refreshed summary still counts the unfiltered workforce. | Backend feature + Flutter widget/state | Not run |
 | AT-19 | FR-11 | Mobile and desktop no overflow. | Flutter widget/state + manual | Not run (P1) |
-| AT-20 | FR-07–08 | Rapid searches: latest selection wins. | Flutter widget/state | Not run (P1) |
+| AT-20 | FR-07–08 | Flutter keeps the latest selection and ignores obsolete responses during rapid searches. | Flutter widget/state | Not run (P1) |
 | AT-21 | NFR-04,08 | Fresh clone runs using README. | Fresh-clone manual | Not run |
 | AT-22 | FR-03 | Widget highlights eligible only. | Flutter widget/state | Not run |
 | AT-23 | BR-02 | Advance frozen date: eligibility changes without write. | Backend unit | Not run |
 | AT-24 | FR-13 | Valid admin and employee login returns token and role. | Backend feature | Not run |
 | AT-25 | BR-08 | Wrong password, inactive/deleted login returns generic 401. | Backend feature | Not run |
 | AT-26 | FR-14 | Registration creates active employee and hashed user, login works. | Backend feature | Not run |
-| AT-27 | BR-06 | Duplicate normalized email returns 422, no partial records. | Backend feature | Not run |
+| AT-27 | BR-06 | Duplicate normalized email, including concurrent registration, returns 422 without partial records. | Backend feature + SQLite concurrency integration | Not run |
 | AT-28 | BR-06 | Failed profile insert rolls back user creation. | Backend feature | Not run |
 | AT-29 | FR-21 | Guest list/detail/mutation/me/logout rejected 401. | Backend feature | Not run |
 | AT-30 | FR-16 | Admin creates employee; employee POST returns 403. | Backend feature | Not run |
@@ -44,19 +44,19 @@ Use isolated SQLite test databases, fictional users and frozen UTC dates. Create
 | AT-32 | FR-21 | Employee edits another employee: 403, unchanged DB. | Backend feature | Not run |
 | AT-33 | BR-07 | Owner attempts status/date/role/code update: 403, unchanged DB. | Backend feature | Not run |
 | AT-34 | FR-17 | Admin changes joining date; eligibility recalculated. | Backend feature | Not run |
-| AT-35 | FR-18 | Deactivate: all existing tokens revoked; login blocked; record visible neutral. | Backend feature | Not run |
+| AT-35 | FR-18 | Backend verifies deactivation revokes all tokens, blocks login and keeps the record visible with false eligibility. Flutter verifies neutral styling. | Backend feature + Flutter widget | Not run |
 | AT-36 | FR-18 | Reactivate: fresh login succeeds, old tokens fail. | Backend feature | Not run |
-| AT-37 | FR-19 | Admin soft-delete retains DB rows, excludes directory/detail/summary, revokes tokens. | Backend feature | Not run |
+| AT-37 | FR-19 | Backend soft-delete retains rows, excludes the employee from list/detail and revokes tokens. With P1, verify exclusion from summary counts. | Backend feature | Not run |
 | AT-38 | FR-21 | Employee delete returns 403; record unchanged. | Backend feature | Not run |
 | AT-39 | FR-15 | Logout revokes current token; other valid sessions unaffected. | Backend feature | Not run |
-| AT-40 | BR-08 | Expired/revoked token returns 401; client clears state and routes Login. | Backend feature | Not run |
+| AT-40 | BR-08 | Backend verifies protected 401 for expired or revoked tokens. Flutter clears authentication and directory state and routes to Login. | Backend feature + Flutter widget/state | Not run |
 | AT-41 | BR-06 | Registration role/status injection rejected; no admin creation. | Backend feature | Not run |
 | AT-42 | FR-20 | Five screens reachable by correct roles; forbidden routes guarded. | Flutter widget/state + manual | Not run |
 | AT-43 | FR-22 | Field errors displayed; pending submit disabled. | Flutter widget/state | Not run |
 | AT-44 | FR-19 | Cancel delete leaves data unchanged; confirm calls API. | Flutter widget/state | Not run |
 | AT-45 | BR-09 | Deleted ID detail/update/delete returns 404 for admin; email remains reserved. | Backend feature | Not run |
-| AT-46 | NFR-03 | API responses/logs omit password/token hashes and credentials. | Backend feature + manual | Not run |
-| AT-47 | BR-08 | Concurrent login/deactivation cannot leave usable inactive session. | SQLite concurrency integration | Not run |
+| AT-46 | NFR-03 | API responses never expose plaintext passwords, password hashes or stored token hashes. Only a successful login response may contain the newly issued plaintext bearer token. Backend logs must never contain plaintext bearer tokens, passwords, password hashes or stored token hashes. Flutter logs and debugging output must never contain authentication secrets. Redact Authorization headers and other sensitive request data from logging. Permission to return a token at login never permits logging it. | Backend feature + manual backend and Flutter log review | Not run |
+| AT-47 | BR-08 | File-backed SQLite verifies both login/deactivation orderings, all-token revocation and rejection of inactive sessions. Old tokens fail after reactivation. Verify relevant concurrent soft deletion as well. | SQLite concurrency integration | Not run |
 | AT-48 | FR-23 | Failed mutation preserves prior UI data and reports error. | Flutter widget/state | Not run |
 | AT-49 | FR-21 | Authenticated employee can read another non-deleted employee. | Backend feature | Not run |
 | AT-50 | BR-07 | Duplicate email on edit returns 422; transaction unchanged. | Backend feature | Not run |
@@ -65,15 +65,15 @@ Use isolated SQLite test databases, fictional users and frozen UTC dates. Create
 
 - Backend unit: freeze clock; test anniversary boundaries, leap day and changing reference date without a database write.
 - Backend feature: use JSON requests with real Sanctum tokens for lifecycle tests; assert status, schema, database rows, token counts and absence of secrets. Test rollback by inducing a controlled profile-insert failure. Test duplicate normalized emails on create and edit.
-- Concurrency: use a temporary file-backed SQLite database, independent connections/processes and coordinated login/deactivation attempts in both orderings; assert inactive account cannot use any resulting token and no usable token survives. Record lock errors and retry behavior.
+- Concurrency: use a temporary file-backed SQLite database, independent connections/processes and coordinated login/deactivation attempts in both orderings; assert inactive account cannot use any resulting token and no usable token survives or returns after reactivation. Exercise relevant concurrent login/soft-deletion behavior and verify revocation and retained rows. Also verify concurrent duplicate normalized-email registration with separate connections and assert 422 and no partial records. Record lock errors and retry behavior. Investigate at 3.3 and verify at 3.6.
 - Flutter: fake success, empty, 401, 403, 422, timeout and out-of-order responses; assert navigation, field errors, pending buttons, eligibility style and retained data on failure.
 - Manual end-to-end: register, login, list, edit own name/email, attempt forbidden edit via API, logout; admin login, add, change joining date, deactivate, reactivate and delete. Verify a second employee session is invalidated. Verify mobile and web separately.
 - Fresh clone: follow README in a clean directory; install dependencies, configure SQLite, migrate/seed, run backend and frontend, verify demo credentials and core flows.
 
 ## Commands (planned, verify after scaffolding)
 
-From `backend/`: `php artisan test`. From `frontend/`: `flutter analyze` and `flutter test`. Record command, environment, exit code, pass/fail counts and evidence in the development log.
+From `backend/`: `php8.3 artisan test`. From `frontend/`: `flutter analyze` and `flutter test`. Use architecture §14 for the local server commands and URLs. Record command, environment, exit code, pass/fail counts and evidence in the development log.
 
 ## Exit criteria
 
-All P0 cases pass; P1 cases pass if implemented or are explicitly deferred. No known authorization bypass, credential leak or broken eligibility. Document untested platforms and blockers; never mark a test passed without evidence.
+All P0 cases pass; P1 cases pass if implemented or are explicitly deferred. P0 exit does not depend on query handling or summary metadata. No known authorization bypass, credential leak or broken eligibility. Document untested platforms and blockers; never mark a test passed without evidence.

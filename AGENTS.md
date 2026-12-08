@@ -11,7 +11,7 @@ Build the local assessment application, not a production HR platform. Read `docs
 - Update `docs/AI_DEVELOPMENT_LOG.md` with actual work, commands, outcomes, defects and pending human review. Do not mark human review complete on the developer's behalf.
 
 ## Repository and stack
-Root contains this file and README.md; `backend/` is Laravel 12 / PHP 8.3 / SQLite / Sanctum; `frontend/` is Flutter stable / Dart / Provider / Dio; `docs/` contains planning documents. Verify local SDKs and extensions before scaffolding. Commit dependency lockfiles, migrations and synthetic seeders; exclude .env, databases, tokens, vendor, build outputs and local caches. Use configurable API URL; local web origin port 8080 and Android emulator host 10.0.2.2. Do not assume SDK versions or tools are installed.
+Root contains this file, with README.md planned for Phase 7; `backend/` is Laravel 12 / PHP 8.3 / SQLite / Sanctum; `frontend/` is Flutter stable / Dart / Provider / Dio; `docs/` contains planning documents. Verify local SDKs and extensions before scaffolding. Commit dependency lockfiles, migrations and synthetic seeders; exclude .env, databases, tokens, vendor, build outputs and local caches. Use a configurable API URL. Laravel listens at `http://127.0.0.1:8000`. Flutter Web runs at `http://localhost:3000`, the allowed local Web CORS origin, and uses `http://127.0.0.1:8000/api/v1`. The Android emulator uses `http://10.0.2.2:8000/api/v1`. Run Laravel and Composer explicitly with PHP 8.3. Invoke Composer with `php8.3 "$(command -v composer)"` followed by its arguments. See architecture §14 for the development commands. Do not assume SDK versions or tools are installed.
 
 ## Backend implementation rules
 - Use versioned REST routes, Form Requests, controllers, policies, services, Eloquent and API resources as described in architecture. Keep controllers thin; eager-load user relationships. Use explicit allowlists and normalized email; enforce database uniqueness and foreign keys.
@@ -28,12 +28,15 @@ Root contains this file and README.md; `backend/` is Laravel 12 / PHP 8.3 / SQLi
 - Handle loading, empty, error, retry and pending submission states. Prevent duplicate submissions and stale responses; verify ambiguous mutation outcomes before retry. Confirm deletion. Refresh directory after successful mutation. Respect field-level permissions and accessibility; test Web and Android independently.
 
 ## Implementation gates
-1. Verify environment, initialize repository and scaffolds only after approval.
-2. Implement migrations, models, factories, seeders and tenure unit tests.
-3. Implement auth, policies, account lifecycle and CRUD; run feature tests and verify contract.
-4. Implement Flutter auth, navigation, directory and forms; run unit/widget tests.
-5. Integrate real API, validate both targets and security scenarios; implement P1 only after P0.
-6. Write verified README, run fresh-clone checks, review diff and prepare submission.
+
+The full roadmap is in specification §15. Developer approval is required at the following boundaries. Roadmap approval does not authorize implementation.
+
+1. Phase 2 covers environment and scaffolding verification. Phase 2.10 reviews and commits the initial framework scaffolding only with explicit authorization.
+2. Phase 3.1–3.2 covers migrations, models, factories, seeders and tenure unit tests after implementation approval. Stop for review before authentication.
+3. Phase 3.3–3.6 covers auth, policies, account lifecycle and CRUD, then feature tests and contract verification. Sanctum is approved specifically for installation in Phase 3.3 once that checkpoint is authorized. Investigate PHP 8.3 SQLite serialization there and verify it at 3.6. Stop for backend approval before Flutter.
+4. Phase 4 covers Flutter dependencies, auth, navigation, directory and forms, then unit/widget tests. Provider, Dio and Flutter Secure Storage follow the Phase 4.1 approval gate.
+5. Phases 5–6 cover real API integration, verification on both targets, acceptance testing and code review. P1 enhancements require verified relevant P0 functionality and separate developer approval. P1 does not block P0.
+6. Phase 7 covers the verified README, fresh-clone checks, final diff review and submission. Phase 8 covers technical interview preparation.
 
 ## Verification and reporting
-From backend: `php artisan test` (or documented equivalent); from frontend: `flutter analyze`, `flutter test`. Run formatting checks using installed project tools. Use frozen dates and isolated databases; use real SQLite file and separate connections for concurrency tests. Run manual end-to-end scenarios from TEST_CASES.md. Record exact commands, exit codes and failures; distinguish not run, blocked, failed and passed. Do not claim platform compatibility without testing. At each gate summarize changed files, requirement coverage, test evidence, assumptions, remaining risks and requested approval. No automatic commits or pushes unless authorized.
+From backend: `php8.3 artisan test` (or documented equivalent); from frontend: `flutter analyze`, `flutter test`. Run formatting checks using installed project tools. Use frozen dates and isolated databases; use real SQLite file and separate connections for concurrency tests. Run manual end-to-end scenarios from TEST_CASES.md. Record exact commands, exit codes and failures; distinguish not run, blocked, failed and passed. Do not claim platform compatibility without testing. At each gate summarize changed files, requirement coverage, test evidence, assumptions, remaining risks and requested approval. No automatic commits or pushes unless authorized.

@@ -1,18 +1,20 @@
 # Zylu Employee Management — API Contract
 
-**Status:** Approved business scope; proposed wire contract, pending implementation verification.  
-**References:** `SPECIFICATION.md`, `ARCHITECTURE.md` (latest).  
+**Status:** Business scope and D01–D10 approved. API implementation and verification pending.
+
+**References:** `SPECIFICATION.md`, `ARCHITECTURE.md` (latest).
+
 This document defines the interface, not implementation code. The specification takes precedence on business behavior. Examples are fictional and illustrative.
 
 ## 1. Transport and conventions
 
-- Local base URL: `http://localhost:8000/api/v1`; Flutter Web uses the configured API URL and origin (default web port 8080); Android emulator uses `http://10.0.2.2:8000/api/v1`.
+- Laravel base URL is `http://127.0.0.1:8000`. Flutter Web origin and the allowed local Web CORS origin are `http://localhost:3000`. Flutter Web uses `http://127.0.0.1:8000/api/v1`. Android emulator uses `http://10.0.2.2:8000/api/v1`. See architecture §14 for explicit PHP 8.3 and Flutter development commands. API connectivity and local HTTP configuration remain pending.
 - Send `Accept: application/json` on all calls; send `Content-Type: application/json` for JSON request bodies.
 - Protected endpoints require `Authorization: Bearer <access_token>` (Laravel Sanctum). Public calls omit this header. Never put credentials in URLs or logs.
 - Use HTTPS outside local development. Restrict CORS to configured origins, methods and headers; no credentialed cookies in bearer mode.
 - JSON keys use snake_case. IDs are positive integers; employee route IDs refer to `employees.id`, not `users.id`. Dates use `YYYY-MM-DD`; timestamps use ISO 8601 UTC. Booleans in JSON are actual booleans, not strings or integers.
 - Successful responses with bodies use a `data` envelope. List responses also include `meta` when summary enhancement is delivered. HTTP 204 has no body, not even an empty JSON object.
-- No pagination, refresh-token endpoint, password reset, role management, restore or hard delete in scope.
+- No pagination, refresh-token endpoint, password reset, Super Admin account self-edit or management, role management, restore or hard delete in scope.
 
 ## 2. Endpoint inventory
 
@@ -113,6 +115,8 @@ Required means non-null; PATCH fields are optional but must satisfy the same rul
 
 ## 5. Authentication endpoints
 
+Sanctum bearer authentication is approved. Install the approved Sanctum dependency at Phase 3.3 after that checkpoint is authorized.
+
 ### 5.1 POST /auth/register
 
 Public; rate limit five attempts per minute per IP (configurable). Creates a user and employee atomically, assigns employee role and active status on server, generates employee code. No token issued. Registration redirects to Login.
@@ -178,15 +182,23 @@ All require valid authentication and current account eligibility. Missing/invali
 
 ### 6.1 GET /employees
 
-Default: every non-deleted employee, including inactive, sorted ascending by employee_code. No request body.
+Default: every non-deleted employee, including inactive, sorted ascending by employee_code. No request body. P0 returns a `data` array, including `{"data":[]}` for an empty directory, without requiring `meta.summary`.
+
+The following query parameters and their validation are P1.
 
 | Query parameter | Accepted values | Default |
 |---|---|---|
 | search | Trimmed string max 150 characters; case-insensitive literal substring of name, code or department | empty |
+| department | Trimmed nonblank string within the employee department field limit in §4. Matches the exact department name case-insensitively. | All departments when omitted |
 | status | all, active, inactive | all |
 | long_serving | literal query strings true or false | false |
 
-Search and filters combine using AND; search fields combine using OR. `long_serving=false` means no eligibility filter, not ineligible-only. Unknown parameters, arrays, invalid enum or boolean values return 422. Treat wildcard characters literally. Example: `/employees?search=engineering&status=active&long_serving=true`.
+All supplied search and filter conditions combine using AND. Within `search`, a literal case-insensitive substring match in any of name, code or department qualifies. Treat wildcard characters literally. The separate `department` filter matches the full trimmed department value case-insensitively. `long_serving=false` adds no eligibility restriction. Inactive employees remain visible unless excluded by a supplied condition. Resetting filters restores the default unfiltered directory.
+
+Reject unknown parameters, array or object inputs, invalid enum or boolean values, and supplied department values that are blank after trimming or exceed the existing department field limit. Return 422 using the §7 validation error contract. A valid unmatched department returns 200 with an empty `data` array and preserves any unfiltered summary.
+
+- Department only: `GET /api/v1/employees?department=Engineering`
+- Combined filters: `GET /api/v1/employees?department=Engineering&status=active`
 
 Success: 200. `data` is an array of complete EmployeeResource objects. Example filtered response (reference date 2026-12-08):
 
@@ -211,7 +223,7 @@ Success: 200. `data` is an array of complete EmployeeResource objects. Example f
 }
 ```
 
-No matches: 200 with `data: []` and unchanged unfiltered summary. Empty database: 200 with `data: []` and zero counts. Deleted records never appear in list or summary. Invalid filters: 422.
+An empty directory returns 200 with `data: []`. With P1 summary enabled, an empty workforce has zero counts and a filter that matches nothing leaves the unfiltered counts unchanged. Deleted records are excluded from the list and any summary. Once P1 query handling is implemented, invalid filters return 422.
 
 ### 6.2 GET /employees/{id}
 
@@ -304,7 +316,7 @@ Examples:
 {"message":"An unexpected error occurred."}
 ```
 
-For protected requests authenticate and check account status first. For admin-only actions check role before resource lookup; for owner/admin PATCH resolve non-deleted target then enforce ownership before field validation. A regular employee attempting DELETE receives 403 regardless of target existence. Malformed transport may be rejected before application authorization. Do not expose SQL errors, secrets, stack traces or account-state details in login failures.
+For protected requests authenticate and check account status first. For admin-only actions check role before resource lookup; for owner/admin PATCH resolve non-deleted target then enforce ownership before field validation. A regular employee attempting DELETE receives 403 regardless of target existence. Malformed transport may be rejected before application authorization. Do not expose SQL errors, secrets, stack traces or account-state details in login failures. API responses never include plaintext passwords, password hashes or stored token hashes. Only a successful login response may contain the newly issued plaintext bearer token. Backend logs must never contain any of those secrets, including the token returned at login. Redact Authorization headers and other sensitive request data from backend and Flutter logs. Flutter debugging output must omit authentication secrets.
 
 ## 8. Business rule and date contract
 
@@ -327,14 +339,14 @@ Flutter renders the server flag, never recomputes it. Use green tint/border and 
 |---|---|
 | Login | POST login → store identity/token → GET employees |
 | Registration | POST register → Login |
-| Directory | GET employees; optional search/filter query |
+| Directory | GET employees; optional P1 search/filter query |
 | Edit employee | GET employee detail → PATCH employee → refresh list; GET me if own identity changed |
 | Add employee | POST employees → refresh list |
 | Delete confirmation | DELETE employee → refresh list |
 | Android startup with saved token | GET me → GET employees if valid |
 | Logout | POST logout → clear local identity/token/data |
 
-Android uses secure storage; Web keeps token in memory (reload requires login). Dio attaches token only to configured API origin and protected requests. Do not log secrets. Proposed 10-second connection and receive timeouts. Search debounce 300 ms; cancel obsolete requests and guard against stale responses and old session generations. Protected 401 clears session; login 401 is a form error. 403 never clears session. Preserve existing list on refresh failure and distinguish empty results from errors. Do not automatically retry mutations or optimistically report success. If mutation succeeds but refresh fails, report saved state and offer refresh retry. If mutation times out, outcome is unknown; refresh/check before resubmitting. Clear sensitive cached state on logout.
+Android uses secure storage; Web keeps token in memory (reload requires login). Dio attaches token only to configured API origin and protected requests. Do not log secrets. Proposed 10-second connection and receive timeouts. Search debounce 300 ms; cancel obsolete requests and guard against stale responses and old session generations. Protected 401 clears authentication and directory state and navigates to Login; login 401 is a form error. 403 never clears session. Preserve existing list on refresh failure and distinguish empty results from errors. Do not automatically retry mutations or optimistically report success. If mutation succeeds but refresh fails, report saved state and offer refresh retry. If mutation times out, outcome is unknown; refresh/check before resubmitting. Clear sensitive cached state on logout.
 
 ## 10. Contract verification checklist
 
@@ -347,12 +359,13 @@ Android uses secure storage; Web keeps token in memory (reload requires login). 
 - [ ] Duplicate normalized email, including concurrent requests and deleted accounts, returns 422.
 - [ ] Failed multi-table writes roll back; concurrency cannot leave usable inactive sessions.
 - [ ] Directory includes inactive, excludes deleted and sorts deterministically.
-- [ ] Search/filter combination, false long_serving semantics, summary and empty results are verified.
+- [ ] P0 empty results return a data array without requiring summary metadata.
+- [ ] If P1 is delivered, verify query validation, department normalization and exact matching, AND combination with search and other filters, false long_serving semantics and summary counts unaffected by department filtering.
 - [ ] Exact anniversary, one day before/after, leap day and inactive cases use frozen dates.
-- [ ] JSON errors and 204 empty bodies match contract; secrets never appear in resources/logs.
+- [ ] JSON errors and empty 204 bodies match the contract. Verify response secret exclusions and logging redaction separately from the authorized login token response.
 - [ ] Flutter parses all success/error shapes, handles 401/403 correctly and refreshes after writes.
 - [ ] Android and Web connectivity, CORS and token storage are tested.
 
 ## 11. Decisions and limitations
 
-Wire-level defaults introduced here: data envelope, access_token/token_type/expires_at/user keys, meta.summary keys, registration identity response, strict JSON booleans, literal query booleans, unknown-field rejection, 400/405 handling, authorization precedence, and keeping sessions after email change. These are proposed interface decisions, not new HR requirements. Rate limits, token lifetime, storage choices and date conventions are inherited from the latest specification/architecture. Public self-registration and visible employee emails are acceptable only for the fictional local assessment; real deployment needs identity verification and privacy review. No application code, endpoint execution, package compatibility or test results are claimed. Resolve any discrepancy with the specification before implementation and update the latest documents together.
+Wire-level defaults introduced here: data envelope, access_token/token_type/expires_at/user keys, meta.summary keys, registration identity response, strict JSON booleans, literal query booleans, unknown-field rejection, 400/405 handling, authorization precedence, and keeping sessions after email change. D01–D09 approve the identified scope and authentication defaults. D10 approves the P1 department filter interface. P1 implementation requires verified relevant P0 functionality and separate developer authorization. Other wire choices retain their existing status. Rate limits, token lifetime and storage choices follow the approved defaults. Date conventions follow the specification. Public self-registration and visible employee emails are acceptable only for the fictional local assessment; real deployment needs identity verification and privacy review. No application code, endpoint execution, package compatibility or test results are claimed. Resolve any discrepancy with the specification before implementation and update the latest documents together.
