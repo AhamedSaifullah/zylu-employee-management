@@ -148,3 +148,88 @@ Before this update, the developer reported that `main` was up to date with `orig
 The original implementation received a ChatGPT-assisted source review. R01 removed the identifier-inequality assertion, R02 added behavioral mass-assignment checks, and R03 added independent checks for identifier reservation after soft deletion. The developer independently verified the corrected suite and passed the Phase 3.1.8 development database migration and schema checks. Phase 3.1 is ready for final commit after developer authorization. All 50 business acceptance cases remain Not Run. The persistence tests provide supporting evidence. Phase 3.2 has not started.
 
 This evidence update changed only this log. Codex did not rerun tests or migrations, execute seeders, change application files or the database, install dependencies, stage files, commit or push.
+
+## Phase 3.2 pre-implementation inspection — 2026-12-09
+
+The developer approved Phase 3.2.1–3.2.6 and reported that Phase 3.1 was pushed. Codex verified a clean `main` at `aa985e40cb7a85c837ce4a81bff113e343045a7d`, matching the local `origin/main` tracking ref. The Phase 3.1 commit changed nine files with 560 insertions and two deletions. `git ls-remote origin refs/heads/main` exited 128 because GitHub hostname resolution failed, so live remote state was not verified. The committed log already includes the Phase 3.1.9 development migration and integrity evidence.
+
+Codex reviewed AGENTS.md and the committed specification, architecture, API contract, test plan and AI development log. Inspection covered the existing schema migrations, role enum, models, factories, seeder, persistence tests, PHPUnit configuration, Composer manifest and lockfile, and SQLite and application timezone configuration. `php8.3 -v`, `php8.3 artisan --version` and `php8.3 "$(command -v composer)" check-platform-reqs` exited 0. PHP reported 8.3.37 and Laravel reported 12.75.0. The baseline `php8.3 artisan test` exited 0 with 29 tests and 185 assertions in 0.55 seconds.
+
+Implementation awaits developer approval of calendar details. Specification BR-04 defines completed years and remaining completed months but does not specify month-end clamping. The proposed rule anchors each month to the original joining day, clamped to the target month's last day. BR-05 and API contract §8 require failure on future persisted dates. The proposed service raises a domain exception for future input so the later HTTP layer can handle the documented generic error. The five-year convention cannot produce a February 29 fifth anniversary because five years earlier is not a leap year. The proposed seed behavior uses the nearest attainable anniversary on the intended eligibility side whenever an exact February 29 target is impossible. For a February 29 seed date the exact-boundary fixtures would use March 1 and remain ineligible. Exact boundary dates remain the expectation whenever representable.
+
+Planned work consists of a pure tenure service, a local/testing-only seeder entry point and two dedicated seeders, plus unit and isolated SQLite feature tests. The planned dataset has one profile-free Super Admin and 12 fictional employee accounts with nine active profiles, three inactive profiles and four initially eligible profiles. Tests will cover BR-01–05, FR-04 and FR-12 and provide supporting evidence for AT-02–10, AT-21 and AT-23. No Phase 3.2 code, seeders or migrations were executed. Only this log was updated. All 50 business acceptance cases remain Not Run.
+
+### Phase 3.2.1–3.2.6 implementation — 2026-12-09
+
+The developer approved proceeding with the calendar rules proposed during inspection. Codex implemented the reusable tenure service, the demo seeder entry point and two dedicated seeders, and dedicated unit and feature tests. The committed Phase 3.1.9 evidence was already complete. No historical log entries needed reconciliation.
+
+Modified `backend/database/seeders/DatabaseSeeder.php` and this log. Created `backend/database/seeders/SuperAdminSeeder.php`, `backend/database/seeders/EmployeeSeeder.php`, `backend/app/Services/TenureService.php`, `backend/tests/Unit/TenureServiceTest.php` and `backend/tests/Feature/DemoSeederTest.php`. The dataset contains one profile-free Super Admin and 12 fictional employee accounts and profiles across Engineering, Finance, Operations and HR. Initial counts are nine active, three inactive, four active long-serving and five active ineligible. The accounts use example.test emails and a fixed assessment-only demo password hashed by the User model. Fixture employee codes are stable EMP- values with 12 uppercase hexadecimal digits.
+
+All three seeder entry points allow only local and testing. The parent wraps both seeders in a transaction. Dedicated seeders also use transactions when invoked directly. Matching fixture identities are left untouched, including inactive and soft-deleted profiles, passwords and joining dates. A mismatched or ambiguous fixture email, role, code or ownership aborts seeding. An edited fixture email is treated as an identity conflict because the seeder cannot safely infer ownership from the code alone. Errors from user inserts are sanitized because SQL exception data can contain bound password hashes.
+
+Tenure uses the joining date as a calendar date and the reference as a UTC calendar day, defaulting to today in UTC. Completed months are anchored to the original joining day, with month-end clamping, then split into years and remaining months. The fifth anniversary is computed independently with February 29 clamped to February 28 in non-leap years. Eligibility uses a strict date comparison and active status. Future joining dates throw a domain exception. Seeder fixtures verify their fifth anniversaries and substitute the nearest attainable date on the intended eligibility side when February 29 cannot be represented.
+
+The initial `php8.3 artisan test` exited 1 with 59 passed, three failed and 688 assertions in 0.96 seconds. The failures came from Laravel's production confirmation prompt intercepting the three tests before the seeder guards ran. The corrected tests invoke `db:seed --force` only on their asserted in-memory SQLite connection so they exercise the guards. The final `php8.3 artisan test` exited 0 with 63 passed tests and 701 assertions in 0.87 seconds, including 20 tenure cases, 14 demo seeder cases and all 29 baseline tests. `php8.3 vendor/bin/pint --test` exited 0 on both runs. `php8.3 artisan --version` and `php8.3 "$(command -v composer)" check-platform-reqs` exited 0. Fresh setup, fixture writes and induced failures all used a dedicated in-memory SQLite test connection with foreign-key enforcement verified before migration. Read-only `stat` metadata for the normal database matched before and after verification, and `git check-ignore -v` confirmed the database is ignored.
+
+The tests provide supporting evidence for BR-01–05, FR-04, FR-12, NFR-02 and NFR-03, including AT-02–10, AT-21 and AT-23. HTTP validation, actual directory responses and highlighting, and fresh-clone verification remain pending. All 50 business acceptance cases remain Not Run. No schema, model, dependency or frontend changes were made. The normal database was not seeded, and nothing was staged, committed or pushed. Developer source review and separate authorization to seed the normal database remain pending.
+
+## Phase 3.2.7 source review corrections — 2026-12-09
+
+The developer reported PHP 8.3.37, Laravel 12.75.0, a passing Composer platform check, and an independent `php8.3 artisan test` run with 63 passes, 701 assertions, no failures and a duration of 0.82 seconds. The developer reported Pint passing across 37 files, a clean tracked-diff whitespace check, and local HEAD and live remote main both at `aa985e40cb7a85c837ce4a81bff113e343045a7d`. The earlier Codex hostname-resolution failure did not recur during the developer's live check.
+
+The ChatGPT-assisted review of all seven implementation files concluded Pass with Minor Improvements. It accepted the calendar arithmetic, strict anniversary comparison, UTC reference handling, preservation of the joining calendar date, future-date exception, leap-day seed fallback, seeder transactions, environment guard, local fixture credentials and conservative identity checks. No production implementation changes were required.
+
+Codex changed only `backend/tests/Feature/DemoSeederTest.php` and this log. R06 verifies that editing a fixture email causes a reseed conflict and leaves the edited address, account and profile ownership, and all rows unchanged. R07 now edits the joining date before verifying that reseeding preserves it, alongside the existing profile, password and soft-delete checks. R08 verifies that a fixture email and code belonging to different users cause the parent transaction to roll back earlier inserts and preserve both users and the existing profile. R09 verifies three employees each in Engineering, Finance, HR and Operations across all four frozen reference dates. Reseeding preserves matching identities and intentionally aborts if a fixture email changes.
+
+Codex ran `php8.3 artisan test` and `php8.3 vendor/bin/pint --test` from backend. Both exited 0. The suite passed 65 tests with 729 assertions in 0.93 seconds and no failures. The demo tests asserted their isolated in-memory SQLite target and enabled foreign keys before migrating. Root `git status --short`, `git diff --check`, `git --no-pager diff --stat` and `git ls-files --others --exclude-standard` completed successfully. The full untracked test file was reviewed and checked for whitespace separately. Before-and-after hashes verified that the service, seeders and tenure unit test were unchanged. The index was empty.
+
+The developer's read-only inspection of the normal database reported no foreign-key violations and an integrity result of `ok`. It found one user and zero employees, compared with zero users and zero employees recorded at Phase 3.1.9. The origin of the additional user remains unknown and the developer will investigate separately. Codex left the database and record untouched. All 50 business acceptance cases remain Not Run. Normal database seeding, subsequent evidence review and any commit remain subject to separate approval. Phase 3.2.8 and Phase 3.3 have not started.
+
+## Phase 3.2.8 development seeding and verification — developer evidence
+
+The developer manually completed Phase 3.2.8, and the ChatGPT-assisted review verdict was Pass. The developer reported Laravel 12.75.0, PHP 8.3.37, Composer 2.8.12 and passing Composer platform requirements. Before seeding, `php8.3 artisan test` passed 65 tests with 729 assertions in 0.97 seconds, and `php8.3 vendor/bin/pint --test` passed across 37 files. The application was in the local environment with UTC timezone, SQLite at `backend/database/database.sqlite` and foreign-key enforcement enabled. The UTC reference date was 2026-12-08. These results are separate from the earlier Codex runs.
+
+### Scaffold account reconciliation
+
+The developer identified the previously unexplained account as user ID 1, Test User, `test@example.com`, with role `employee`, zero employee profiles and zero linked sessions. The developer inspected `DatabaseSeeder.php` at `aa985e4` and confirmed that the original scaffold fixture used the same name and email. The historical command that created the account remains unconfirmed.
+
+The developer confirmed the account was disposable and authorized its targeted removal. Before deletion, the developer verified an out-of-repository backup at `/tmp/zylu-phase32-before-seeding-20261209-003400.sqlite`, reported at 108 KB with permissions `600`. The original account was present, the foreign-key check reported no violations and the integrity check returned `ok`. In a SQLite `BEGIN IMMEDIATE` transaction, a guarded DELETE checked the exact user identity, total user count, absence of employee records and absence of linked sessions. Exactly one user was removed. The resulting baseline had zero users, zero employees, no foreign-key violations and an integrity result of `ok`. The developer did not run `migrate:fresh`, `migrate:refresh`, a blanket deletion or a sequence reset.
+
+### Actual seeded dataset and tenure
+
+The developer ran `php8.3 artisan db:seed`. SuperAdminSeeder completed in 186 ms and EmployeeSeeder in 2,115 ms. The database contained 13 users, comprising 12 employee-role users and one Super Admin, and 12 profiles, comprising nine active and three inactive employees. Engineering, Finance, Operations and HR each had three employees. Demo Super Admin (`admin@example.test`, ID 2) had no employee profile. Each employee profile used its expected stable code and a fictional `example.test` email on the linked account.
+
+The developer found zero employee accounts without profiles, profiles assigned to invalid roles, duplicate normalized emails, duplicate employee codes or soft-deleted profiles. Foreign-key checks reported no violations and SQLite integrity returned `ok`. All 13 stored passwords used recognized hash formats. No plaintext passwords or stored password hashes were displayed.
+
+The developer invoked the existing TenureService through Laravel Tinker for all 12 records using 2026-12-08 as the UTC reference date.
+
+| Employee | Status | Completed tenure | Fifth anniversary where verified as a boundary | Eligible |
+| --- | --- | --- | --- | --- |
+| Avery Vale | Active | 8y 0m | | Yes |
+| Blair Rowan | Active | 7y 0m | | Yes |
+| Casey Morrow | Active | 6y 0m | | Yes |
+| Devon Ash | Active | 5y 0m | 2026-12-07 | Yes |
+| Ellis Arden | Active | 5y 0m | 2026-12-08 | No |
+| Finley Reed | Active | 4y 11m | 2026-12-09 | No |
+| Gray Linden | Active | 3y 0m | | No |
+| Harper Sterling | Active | 1y 0m | | No |
+| Indigo Mercer | Active | 0y 0m | | No |
+| Jules Briar | Inactive | 9y 0m | | No |
+| Kai Hollis | Inactive | 5y 0m | | No |
+| Lane Foster | Inactive | 2y 0m | | No |
+
+The actual records verified the strict fifth-anniversary boundary and active-status requirement. Four active employees qualified, five active employees did not qualify, and zero inactive employees qualified. The initial count of four applies to that reference date. Preserve this detail for the future README and demonstration because fixture joining dates remain fixed while eligibility changes as the reference date advances.
+
+### Reseeding and regression verification
+
+The developer captured SHA-256 fingerprints of ordered logical rows for users and employees, then ran `php8.3 artisan db:seed` again. SuperAdminSeeder completed in 17 ms and EmployeeSeeder in 3 ms. Both logical table fingerprints matched, and counts remained 13 users and 12 profiles. The seeder durations are observed run times.
+
+All five migrations remained Ran, with no new Phase 3.2 migration. SQLite foreign-key checks reported no violations and integrity returned `ok`. Final counts remained 12 employee-role users and one Super Admin, with nine active and three inactive employees. After seeding, the developer ran `php8.3 artisan test` with 65 passes and 729 assertions in 1.07 seconds. Pint passed across 37 files. The post-test fingerprints matched for both tables, supporting isolation of these tests from the development user and employee data. The comparisons covered logical rows in those two tables. They did not verify every byte of the physical SQLite file.
+
+## Phase 3.2.9 final development evidence — 2026-12-09
+
+Before this documentation update, the developer reported `main` at `aa985e4`, up to date with the local `origin/main` tracking ref. The tracked diff had two modified files, 72 insertions and 10 deletions, and five new files were untracked. Whitespace checks passed and the index was empty. The SQLite database was ignored through `backend/database/.gitignore`, and no matching SQLite files were tracked. This checkpoint did not independently verify a fresh live remote hash.
+
+Codex appended this evidence to the existing log. The six other Phase 3.2 files were preserved: `backend/app/Services/TenureService.php`, `backend/database/seeders/DatabaseSeeder.php`, `backend/database/seeders/SuperAdminSeeder.php`, `backend/database/seeders/EmployeeSeeder.php`, `backend/tests/Unit/TenureServiceTest.php` and `backend/tests/Feature/DemoSeederTest.php`. Codex did not run tests, seeders or migrations, access the backup, change the database or stage, commit or push files.
+
+Phases 3.2.1–3.2.7 are complete. Phase 3.2.8 was completed and verified by the developer. Phase 3.2.9 is complete after Git and file checks. Phase 3.2.10 commit and push await explicit authorization. Phase 3.3 has not started. All 50 business acceptance cases remain Not Run. The evidence supports persistence, tenure and synthetic seeding behavior. Authentication, employee directory HTTP responses, authorization, Flutter highlighting, concurrency verification and fresh-clone acceptance remain pending.
