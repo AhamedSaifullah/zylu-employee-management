@@ -8,7 +8,7 @@ use Illuminate\Validation\Validator;
 
 class RegisterRequest extends AuthRequest
 {
-    public function rules(): array
+    public static function employeeFields(): array
     {
         return [
             'name' => ['required', 'string', 'max:150'],
@@ -16,6 +16,13 @@ class RegisterRequest extends AuthRequest
             'department' => ['required', 'string', 'max:100'],
             'designation' => ['required', 'string', 'max:100'],
             'joining_date' => ['bail', 'required', 'string', 'date_format:Y-m-d', 'before_or_equal:'.CarbonImmutable::today('UTC')->toDateString()],
+        ];
+    }
+
+    public function rules(): array
+    {
+        return [
+            ...self::employeeFields(),
             'password' => ['present'],
             'password_confirmation' => ['present'],
         ];
@@ -23,10 +30,10 @@ class RegisterRequest extends AuthRequest
 
     protected function prepareForValidation(): void
     {
-        $forbidden = [
+        $forbidden = array_diff([
             'id', 'user_id', 'employee_id', 'role', 'status', 'is_active', 'employee_code', 'deleted_at',
             'tenure_years', 'tenure_months', 'is_long_serving',
-        ];
+        ], array_keys($this->rules()));
         if (array_intersect($forbidden, array_keys($this->validationData())) !== []) {
             abort(403, 'This action is forbidden.');
         }

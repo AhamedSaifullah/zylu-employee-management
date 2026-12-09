@@ -35,6 +35,7 @@ class EmployeeAccountService
         string $designation,
         string $joiningDate,
         #[SensitiveParameter] string $password,
+        bool $isActive = true,
     ): User {
         $connection = (new User)->getConnection();
         if ($connection->transactionLevel() !== 0 || $connection->getPdo()->inTransaction()) {
@@ -53,7 +54,7 @@ class EmployeeAccountService
                 'department' => $department,
                 'designation' => $designation,
                 'joining_date' => $joiningDate,
-                'is_active' => true,
+                'is_active' => $isActive,
             ]);
             $employee->setConnection($connection->getName());
             $employee->employee_code = $this->codes->generate();
