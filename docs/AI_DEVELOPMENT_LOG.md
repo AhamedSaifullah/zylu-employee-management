@@ -420,3 +420,36 @@ Headless Chrome DevTools automation exercised the real UI and checked live respo
 The acceptance matrix records 41 of 50 passed, including the P0 portion of AT-18. AT-21, AT-42 and AT-46 still need their planned manual evidence, and six P1 cases are deferred. `git diff --check` exited 0. No files were staged or committed, and build output and local data remain ignored. The development database matched its starting checksum.
 
 Developer source review and commit remain pending.
+
+## Phases 5–7 — Acceptance and submission preparation — 2026-12-09
+
+Codex started from `ac78dfe` with a pre-existing untracked `frontend/devtools_options.yaml`. Scope covered AT-21, AT-42 and AT-46, final source review, fresh installation evidence, and reviewer documentation. The first execution was interrupted after the Chrome, clone, and automated checks. The continuation recovered the evidence and completed documentation and final repository checks without rerunning the successful suites.
+
+### Installation and automated checks
+
+Codex used `git clone --no-local . <temporary-checkout>` from the local baseline. In the clone, `php8.3 "$(command -v composer)" install --no-interaction --prefer-dist` installed the lockfile dependencies. Copied the environment example, ran `php8.3 artisan key:generate`, created a fresh SQLite file and ran `php8.3 artisan migrate --seed`. Migration status reported all six applied. Composer `check-platform-reqs` and `validate` passed. `php8.3 artisan route:list --path=api/v1` reported nine routes. `php8.3 vendor/bin/pint --test` and `php8.3 artisan test` exited 0, with 174 tests and 2,020 assertions. No remote clone or owner-executed check is claimed for this phase.
+
+`flutter pub get`, `dart format --output=none --set-exit-if-changed lib test`, `flutter analyze` and `flutter test --reporter expanded` exited 0 in the clone. Flutter passed 12 tests. `flutter build web --dart-define=API_BASE_URL=http://127.0.0.1:18080/api/v1` exited 0 and produced the JavaScript build. The transitive secure-storage Web plugin produced the Wasm dry-run warning. The final documentation overlay was copied into the clone without staging. Its relative links were verified separately from the install.
+
+### Browser and security checks
+
+Chrome used the fresh clone's Laravel server on port 18080 and an isolated Web file server on port 13000. Chrome's host resolver mapped the approved `http://localhost:3000` origin to the temporary file server. The workflow did not require a CORS change or use the owner's servers.
+
+- Verified self-registration and return to Login, sign-in with the new account, employee self-edit permissions, guest protection, and Super Admin access to Add and Edit. A prohibited PATCH returned a real 403 while the employee session remained valid.
+- Cancelled deletion and verified that the record still existed. Confirmed the deletion and verified directory removal, a retained soft-deleted record, removed tokens, and denial of new login and existing bearer access. The second browser tab returned to Login after a protected 401.
+- Seeded deterministic joining dates in the disposable database using UTC 2026-12-09. Below five years, exactly five years, and inactive beyond five years rendered neutral. Active five years plus one day rendered green with the text label. Checked actual flags and screenshot pixels and exercised the directory at 390 and 1280 logical pixels.
+- Checked 19 live API response bodies, 16 Chrome/Flutter console records, and isolated browser and API logs for synthetic credentials, issued bearers and database password/token hashes. The issued bearer appeared only in the allowed login response. Backend feature tests covered credential and diagnostic redaction. Final source review covered bearer handling and invalidation, JSON envelopes, policies and field permissions, database transactions and token revocation, and server-only tenure eligibility. No blocking source defect was found.
+- Recovered all six genuine Chrome screenshots from the interrupted run, verified PNG decoding and byte equality to the original captures, and visually reviewed the synthetic screens for credential exposure. The root README links to the six screenshots and the project documents. Verified 16 relative link occurrences covering 12 unique paths.
+
+### Acceptance and repository
+
+AT-21, AT-42 and AT-46 passed. The matrix records 44 mandatory passes, including the P0 portion of AT-18, and six deferred P1 cases. The development SQLite SHA-256 matched the starting value `97cf2f9ca813ef1805c3271bda9c7d72ebd85033bb74121a0f178fdff9ab63ac`. Read-only checks returned `integrity_check = ok`, no foreign-key violations and six applied migrations. Counts matched the starting snapshot of 15 users and 14 employee rows, with 10 active, three inactive visible, and one soft-deleted. The database is ignored and untracked.
+
+Codex checked the intended changes and the tracked path inventory for local environment files, databases, generated artifacts, and IDE or agent configuration. The pre-existing untracked DevTools file was preserved and excluded from delivery. Owner review, commit, and submission remain pending.
+
+
+### Android runtime recovery
+
+No emulator remained connected when the continuation started. Codex booted the existing Android 36 AVD in read-only mode with a separate ADB server and emulator ports. In the temporary clone, the cached Gradle toolchain ran `./gradlew --offline --console=plain --max-workers=2 :app:assembleDebug` with a Dart define for `http://10.0.2.2:18080/api/v1`. The isolated debug APK built and installed successfully. The initial cold-launch wait timed out while the emulator displayed a System UI warning. Bringing the app to the foreground recovered the Login screen. Paced input corrected characters dropped by the automated input helper.
+
+Signed in with an active seeded account and observed the native directory and live API calls. Force-stopping and relaunching restored the directory after `/auth/me` validated the saved session. Logout called the API and removed the account's bearer from the isolated database. A second force-stop and relaunch showed Login. A filtered Flutter logcat scan found no credential sentinels. Tests used the disposable API and database only.

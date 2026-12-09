@@ -1,6 +1,6 @@
 # TEST_CASES.md — Verification plan
 
-Status: acceptance plan reconciled under D01–D10. The matrix records backend and Flutter acceptance results through Phase 4. Full Phase 5–6 integration and manual acceptance remain pending. References: SPECIFICATION.md, ARCHITECTURE.md, API_CONTRACT.md.
+Status: acceptance plan reconciled under D01–D10. The matrix records acceptance results through Phase 7. All 44 P0 cases passed. Six P1 cases are deferred. References: SPECIFICATION.md, ARCHITECTURE.md, API_CONTRACT.md.
 
 ## Setup and fixtures
 
@@ -23,14 +23,14 @@ Use isolated SQLite test databases, fictional users and frozen UTC dates. Create
 | AT-11 | FR-05 | Loading state visible. | Flutter widget/state | Passed |
 | AT-12 | FR-05 | Backend verifies 200 with an empty data array and no metadata dependency. Flutter verifies the empty-state presentation. | Backend feature + Flutter widget/state | Passed |
 | AT-13 | FR-06 | Timeout/error then retry success. | Flutter widget/state | Passed |
-| AT-14 | FR-07 | Verify trimmed, case-insensitive literal substring search across name, code and department, including literal wildcard characters. | Backend feature | Not run (P1) |
-| AT-15 | FR-08 | Verify exact department matching regardless of case, trimming of surrounding whitespace, omission leaving departments unrestricted, AND with search and other filters, and 200 with an empty data array for a valid unmatched department. Flutter verifies reset restores the default unfiltered directory. | Backend feature + Flutter widget/state | Not run (P1) |
-| AT-16 | API contract §6.1 | P1 invalid directory queries return 422 with validation errors. Include department arrays, objects, empty or whitespace-only values, and values exceeding the employee department field limit. | Backend feature | Not run (P1) |
-| AT-17 | FR-09 | Summary counts exclude deleted employees and remain unchanged under filters, including department filters that match employees or return an empty data array. | Backend feature | Not run (P1) |
+| AT-14 | FR-07 | Verify trimmed, case-insensitive literal substring search across name, code and department, including literal wildcard characters. | Backend feature | Deferred (P1) |
+| AT-15 | FR-08 | Verify exact department matching regardless of case, trimming of surrounding whitespace, omission leaving departments unrestricted, AND with search and other filters, and 200 with an empty data array for a valid unmatched department. Flutter verifies reset restores the default unfiltered directory. | Backend feature + Flutter widget/state | Deferred (P1) |
+| AT-16 | API contract §6.1 | P1 invalid directory queries return 422 with validation errors. Include department arrays, objects, empty or whitespace-only values, and values exceeding the employee department field limit. | Backend feature | Deferred (P1) |
+| AT-17 | FR-09 | Summary counts exclude deleted employees and remain unchanged under filters, including department filters that match employees or return an empty data array. | Backend feature | Deferred (P1) |
 | AT-18 | FR-10,23 | P0 backend returns updated directory data after mutation, and Flutter refreshes the list on success. With P1, verify the department and other filters are preserved after successful mutations and the refreshed summary still counts the unfiltered workforce. | Backend feature + Flutter widget/state | Passed (P0) |
-| AT-19 | FR-11 | Mobile and desktop no overflow. | Flutter widget/state + manual | Not run (P1) |
-| AT-20 | FR-07–08 | Flutter keeps the latest selection and ignores obsolete responses during rapid searches. | Flutter widget/state | Not run (P1) |
-| AT-21 | NFR-04,08 | Fresh clone runs using README. | Fresh-clone manual | Not run |
+| AT-19 | FR-11 | Mobile and desktop no overflow. | Flutter widget/state + manual | Deferred (P1) |
+| AT-20 | FR-07–08 | Flutter keeps the latest selection and ignores obsolete responses during rapid searches. | Flutter widget/state | Deferred (P1) |
+| AT-21 | NFR-04,08 | Fresh clone runs using README. | Fresh-clone manual | Passed |
 | AT-22 | FR-03 | Widget highlights eligible only. | Flutter widget/state | Passed |
 | AT-23 | BR-02 | Advance frozen date: eligibility changes without write. | Backend unit | Passed |
 | AT-24 | FR-13 | Valid admin and employee login returns token and role. | Backend feature | Passed |
@@ -51,15 +51,21 @@ Use isolated SQLite test databases, fictional users and frozen UTC dates. Create
 | AT-39 | FR-15 | Logout revokes current token; other valid sessions unaffected. | Backend feature | Passed |
 | AT-40 | BR-08 | Backend verifies protected 401 for expired or revoked tokens. Flutter clears authentication and directory state and routes to Login. | Backend feature + Flutter widget/state | Passed |
 | AT-41 | BR-06 | Registration role/status injection rejected; no admin creation. | Backend feature | Passed |
-| AT-42 | FR-20 | Five screens reachable by correct roles; forbidden routes guarded. | Flutter widget/state + manual | Not run |
+| AT-42 | FR-20 | Five screens reachable by correct roles; forbidden routes guarded. | Flutter widget/state + manual | Passed |
 | AT-43 | FR-22 | Field errors displayed; pending submit disabled. | Flutter widget/state | Passed |
 | AT-44 | FR-19 | Cancel delete leaves data unchanged; confirm calls API. | Flutter widget/state | Passed |
 | AT-45 | BR-09 | Deleted ID detail/update/delete returns 404 for admin; email remains reserved. | Backend feature | Passed |
-| AT-46 | NFR-03 | API responses never expose plaintext passwords, password hashes or stored token hashes. Only a successful login response may contain the newly issued plaintext bearer token. Backend logs must never contain plaintext bearer tokens, passwords, password hashes or stored token hashes. Flutter logs and debugging output must never contain authentication secrets. Redact Authorization headers and other sensitive request data from logging. Permission to return a token at login never permits logging it. | Backend feature + manual backend and Flutter log review | Not run |
+| AT-46 | NFR-03 | API responses never expose plaintext passwords, password hashes or stored token hashes. Only a successful login response may contain the newly issued plaintext bearer token. Backend logs must never contain plaintext bearer tokens, passwords, password hashes or stored token hashes. Flutter logs and debugging output must never contain authentication secrets. Redact Authorization headers and other sensitive request data from logging. Permission to return a token at login never permits logging it. | Backend feature + manual backend and Flutter log review | Passed |
 | AT-47 | BR-08 | File-backed SQLite verifies both login/deactivation orderings, all-token revocation and rejection of inactive sessions. Old tokens fail after reactivation. Verify relevant concurrent soft deletion as well. | SQLite concurrency integration | Passed |
 | AT-48 | FR-23 | Failed mutation preserves prior UI data and reports error. | Flutter widget/state | Passed |
 | AT-49 | FR-21 | Authenticated employee can read another non-deleted employee. | Backend feature | Passed |
 | AT-50 | BR-07 | Duplicate email on edit returns 422; transaction unchanged. | Backend feature | Passed |
+
+## Final acceptance evidence
+
+- **AT-21.** Installed locked Composer and Flutter dependencies in a temporary local clone of `ac78dfe` with a fresh environment file, key, and SQLite database. All six migrations ran, the demo seeder completed, and real Chrome login and directory access succeeded with isolated ports. Final documentation was applied and its local links checked. The install check used a local Git clone.
+- **AT-42.** Exercised Login, Registration, Employee Directory, Add Employee and Edit Employee in Chrome. Guest access to a protected entry point was guarded. The employee role could edit its own record and lacked admin and other-employee actions. Flutter widget tests rejected direct admin and other-profile routes. A real forbidden edit returned 403 and preserved the employee session.
+- **AT-46.** Backend feature tests checked sanitized error and log output with synthetic sensitive sentinels. In Chrome, scanned 19 API response bodies and 16 console records, along with isolated server and browser logs, for synthetic passwords, captured bearers and database password/token hashes. The only bearer exposure was in the authorized login response. Source review checked frontend transport and session code for credential logging.
 
 ## Authentication subcases under existing IDs
 
