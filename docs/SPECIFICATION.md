@@ -37,6 +37,8 @@ Out of scope: payroll, attendance, leave, uploads, production hosting, microserv
 | Soft-delete employee | No | No | Yes |
 | Logout | No | Yes | Yes |
 
+Login and registration are guest-only. A valid bearer token for a currently eligible account receives HTTP 403 on either endpoint. Missing, invalid, expired or revoked tokens, tokens for ineligible accounts, and web sessions do not establish an API identity for this check.
+
 All authenticated permissions require a valid token and an active, non-deleted employee account, or a valid Super Admin account. The initial Super Admin is seeded, has no employee profile and is not listed. No API can create or promote a Super Admin. Laravel policies enforce object-level access and request validation enforces field-level access; hiding UI controls is not security. Never trust client-supplied role, ownership or eligibility.
 
 ## 4. User stories
@@ -128,7 +130,7 @@ Reject missing, malformed or future joining dates on create/update. If invalid p
 
 ### BR-06 — Creation
 
-Self-registration creates an employee-role user and active employee profile atomically. Super Admin creation uses the same transactional service, may set initial active status (default true), and supplies initial credentials. Generate unique employee codes server-side with database uniqueness enforcement and collision handling. Reject role, code, ownership, deleted_at and eligibility inputs. Registration also rejects client-supplied status. Duplicate normalized email returns 422, including concurrent duplicate attempts. No partial account may survive failure.
+Self-registration creates an employee-role user and active employee profile atomically. Super Admin creation uses the same transactional service, may set initial active status (default true), and supplies initial credentials. Generate employee codes server-side as EMP- followed by 12 uppercase hexadecimal characters from six cryptographically random bytes. Enforce uniqueness in the database and allow at most three candidates for confirmed employee-code collisions. Use one trim and Unicode-lowercase rule for all controlled email writes, login and login rate keys. Retained users and profiles reserve their emails and codes. Reject role, code, ownership, deleted_at and eligibility inputs. Registration also rejects client-supplied status. Duplicate normalized email returns 422, including concurrent duplicate attempts. No partial account may survive failure.
 
 ### BR-07 — Editing
 
@@ -136,7 +138,7 @@ Employee may change own name and email only. Super Admin may change employee nam
 
 ### BR-08 — Authentication lifecycle
 
-Login checks credentials and account eligibility before issuing a token. Invalid credentials or inactive/deleted accounts return a generic 401. Logout revokes current token. Deactivation or soft deletion revokes all tokens atomically with the state change. Protected middleware checks current account status on every request, including tokens issued before a concurrent status change; serialize account state changes and token issuance as needed. Reactivation does not restore tokens. Tokens expire 24 hours after issuance. Login allows five attempts per minute per normalized email and IP combination. Registration allows five attempts per minute per IP. Expired/revoked tokens return 401. Flutter clears local authentication on protected-request 401 and returns to Login; 403 does not log out the user.
+Login checks credentials and account eligibility before issuing a token. Invalid credentials or inactive/deleted accounts return a generic 401. Logout revokes current token. Deactivation or soft deletion revokes all tokens atomically with the state change. Protected middleware checks current account status on every request, including tokens issued before a concurrent status change; serialize account state changes and token issuance as needed. Reactivation does not restore tokens. Tokens expire 24 hours after issuance. Login admits five attempts per 60 seconds per normalized email and IP. Registration admits five attempts per 60 seconds per IP. The window begins with the first admitted attempt. Successful, failed and malformed attempts count. Successful login leaves the counter intact. Exhaustion returns 429 with Retry-After before request validation. Admission infrastructure failures return a sanitized 500 and cannot bypass the quota. Expired/revoked tokens return 401. Flutter clears local authentication on protected-request 401 and returns to Login; 403 does not log out the user.
 
 ### BR-09 — Deletion
 
@@ -191,8 +193,8 @@ Detailed API_CONTRACT.md will define exact payloads and schemas; this section is
 
 | Method | Path (prefix /api/v1) | Access | Success |
 | --- | --- | --- | --- |
-| POST | /auth/register | Public | 201 |
-| POST | /auth/login | Public | 200 |
+| POST | /auth/register | Guest only | 201 |
+| POST | /auth/login | Guest only | 200 |
 | GET | /auth/me | Authenticated | 200 |
 | POST | /auth/logout | Authenticated | 204 |
 | GET | /employees | Authenticated | 200 |
@@ -201,7 +203,7 @@ Detailed API_CONTRACT.md will define exact payloads and schemas; this section is
 | PATCH | /employees/{id} | Owner or Super Admin | 200 |
 | DELETE | /employees/{id} | Super Admin | 204 |
 
-Registration/add fields: name, email, department, designation, joining_date, password, password_confirmation; admin add additionally accepts is_active. Login: email, password. Password minimum eight characters, maximum 72 UTF-8 bytes for bcrypt compatibility; confirmation required on creation. Normalize email and trim text; enforce lengths in schema. PATCH accepts only role-authorized fields; reject empty updates. IDs refer to employees.id, not users.id.
+Registration/add fields: name, email, department, designation, joining_date, password, password_confirmation; admin add additionally accepts is_active. Login: email, password. Password minimum eight characters, maximum 72 UTF-8 bytes for bcrypt compatibility; confirmation required on creation. Normalize email and trim the designated text fields. Reject U+0000 in passwords with 422. Preserve all other password and password_confirmation contents exactly, including whitespace. Enforce documented character limits in application validation and uniqueness in the database. PATCH accepts only role-authorized fields; reject empty updates. IDs refer to employees.id, not users.id.
 
 Login response includes bearer token, expiry and user identity/role/employee_id (null for Super Admin). /auth/me returns identity without token. Employee resource includes id, employee_code, name, email, department, designation, joining_date (YYYY-MM-DD), is_active, tenure_years, tenure_months, is_long_serving. Never return passwords or token hashes. P0 lists employees in deterministic employee_code order and returns 200 with an empty data array when there are no employees. P0 clients can consume the response without meta.summary. Once the P1 summary is implemented, counts cover the unfiltered non-deleted workforce. P1 query parameters include search (max 150), department, status (all/active/inactive) and long_serving (true restricts to eligible employees, false adds no restriction). Search uses literal case-insensitive substring matching across name, code and department. The optional department string is trimmed and matches the exact department name case-insensitively. Omission leaves all departments eligible for the results. Reject malformed, blank or overlong department values with 422 using the existing employee department field limit. Combine all supplied conditions with AND. A valid unmatched department returns 200 with an empty data array and preserves any unfiltered summary. See API contract §6.1.
 
@@ -378,7 +380,7 @@ Follow the approval gates in AGENTS.md. Phase 2.10 requires review and explicit 
 
 ## 17. Assumptions and change control
 
-Approved business decisions are recorded in sections 1, 3 and 7. D10 approves the P1 department filter interface in API contract §6.1. D01–D09 approve the local development conventions, priority split, Super Admin scope, acceptance responsibilities, SQLite investigation constraints, Sanctum dependency, authentication defaults, roadmap and documentation ownership. The specific SQLite serialization mechanism and unrelated technical defaults remain subject to review. Separate users and employees, immutable codes, reserved deleted emails and UTC/leap-day handling remain as documented. Self-registration uses unverified employment information. Business implementation and acceptance verification are pending.
+Approved business decisions are recorded in sections 1, 3 and 7. D10 approves the P1 department filter interface in API contract §6.1. D01–D09 approve the local development conventions, priority split, Super Admin scope, acceptance responsibilities, SQLite investigation constraints, Sanctum dependency, authentication defaults, roadmap and documentation ownership. AUTH-D01–D06 and AUTH-R01–R09 approve the authentication and SQLite design described in the architecture and API contract. Implementation and end-to-end verification remain subject to their checkpoint gates. Separate users and employees, immutable codes, reserved deleted emails and UTC/leap-day handling remain as documented. Self-registration uses unverified employment information. Business implementation and acceptance verification are pending.
 
 Material changes require updating this specification, affected tests and dependent documents before coding.
 

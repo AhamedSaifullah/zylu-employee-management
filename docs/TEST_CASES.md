@@ -1,6 +1,6 @@
 # TEST_CASES.md — Verification plan
 
-Status: acceptance plan reconciled under D01–D10. All business acceptance tests are Not Run. Default framework tests are scaffold checks. References: SPECIFICATION.md, ARCHITECTURE.md, API_CONTRACT.md.
+Status: acceptance plan reconciled under D01–D10. Phase 3.3 backend acceptance results are recorded in the matrix. Default framework tests are scaffold checks. References: SPECIFICATION.md, ARCHITECTURE.md, API_CONTRACT.md.
 
 ## Setup and fixtures
 
@@ -33,11 +33,11 @@ Use isolated SQLite test databases, fictional users and frozen UTC dates. Create
 | AT-21 | NFR-04,08 | Fresh clone runs using README. | Fresh-clone manual | Not run |
 | AT-22 | FR-03 | Widget highlights eligible only. | Flutter widget/state | Not run |
 | AT-23 | BR-02 | Advance frozen date: eligibility changes without write. | Backend unit | Not run |
-| AT-24 | FR-13 | Valid admin and employee login returns token and role. | Backend feature | Not run |
-| AT-25 | BR-08 | Wrong password, inactive/deleted login returns generic 401. | Backend feature | Not run |
-| AT-26 | FR-14 | Registration creates active employee and hashed user, login works. | Backend feature | Not run |
-| AT-27 | BR-06 | Duplicate normalized email, including concurrent registration, returns 422 without partial records. | Backend feature + SQLite concurrency integration | Not run |
-| AT-28 | BR-06 | Failed profile insert rolls back user creation. | Backend feature | Not run |
+| AT-24 | FR-13 | Valid admin and employee login returns token and role. | Backend feature | Passed |
+| AT-25 | BR-08 | Wrong password, inactive/deleted login returns generic 401. | Backend feature | Passed |
+| AT-26 | FR-14 | Registration creates active employee and hashed user, login works. | Backend feature | Passed |
+| AT-27 | BR-06 | Duplicate normalized email, including concurrent registration, returns 422 without partial records. | Backend feature + SQLite concurrency integration | Passed |
+| AT-28 | BR-06 | Failed profile insert rolls back user creation. | Backend feature | Passed |
 | AT-29 | FR-21 | Guest list/detail/mutation/me/logout rejected 401. | Backend feature | Not run |
 | AT-30 | FR-16 | Admin creates employee; employee POST returns 403. | Backend feature | Not run |
 | AT-31 | FR-17 | Owner updates name/email successfully. | Backend feature | Not run |
@@ -48,9 +48,9 @@ Use isolated SQLite test databases, fictional users and frozen UTC dates. Create
 | AT-36 | FR-18 | Reactivate: fresh login succeeds, old tokens fail. | Backend feature | Not run |
 | AT-37 | FR-19 | Backend soft-delete retains rows, excludes the employee from list/detail and revokes tokens. With P1, verify exclusion from summary counts. | Backend feature | Not run |
 | AT-38 | FR-21 | Employee delete returns 403; record unchanged. | Backend feature | Not run |
-| AT-39 | FR-15 | Logout revokes current token; other valid sessions unaffected. | Backend feature | Not run |
+| AT-39 | FR-15 | Logout revokes current token; other valid sessions unaffected. | Backend feature | Passed |
 | AT-40 | BR-08 | Backend verifies protected 401 for expired or revoked tokens. Flutter clears authentication and directory state and routes to Login. | Backend feature + Flutter widget/state | Not run |
-| AT-41 | BR-06 | Registration role/status injection rejected; no admin creation. | Backend feature | Not run |
+| AT-41 | BR-06 | Registration role/status injection rejected; no admin creation. | Backend feature | Passed |
 | AT-42 | FR-20 | Five screens reachable by correct roles; forbidden routes guarded. | Flutter widget/state + manual | Not run |
 | AT-43 | FR-22 | Field errors displayed; pending submit disabled. | Flutter widget/state | Not run |
 | AT-44 | FR-19 | Cancel delete leaves data unchanged; confirm calls API. | Flutter widget/state | Not run |
@@ -60,6 +60,16 @@ Use isolated SQLite test databases, fictional users and frozen UTC dates. Create
 | AT-48 | FR-23 | Failed mutation preserves prior UI data and reports error. | Flutter widget/state | Not run |
 | AT-49 | FR-21 | Authenticated employee can read another non-deleted employee. | Backend feature | Not run |
 | AT-50 | BR-07 | Duplicate email on edit returns 422; transaction unchanged. | Backend feature | Not run |
+
+## Authentication subcases under existing IDs
+
+- **AT-24, AT-25, AT-26 and AT-29.** Exercise real bearer tokens, the guest-only 403 for eligible callers, session-only rejection on protected routes, and invalid or ineligible bearers on guest routes. Verify that guest checks create, revoke and modify no tokens or accounts. Confirm generic unavailable-account or invalid-credential 401 behavior.
+- **AT-26, AT-27 and AT-41.** Verify canonical Unicode email handling on controlled writes, reserved emails, strict UTC joining dates, UTF-8 password limits, and exact password and confirmation preservation. Confirm the approved order for rate admission, transport, shape, guest authorization, forbidden keys, unknown keys and ordinary value errors. Include accepted JSON media types and UTF-8 parameters, malformed or empty JSON, unsupported media types, empty objects versus arrays, query/body separation, embedded U+0000 rejection and mixed forbidden and invalid input. Check that unsupported JSON keys and values are absent from responses and actual captured logs, that unsupported registration metadata receives 422, and that permitted-field errors identify the relevant field. Verify employee-code format and bounded retries for confirmed code collisions.
+- **AT-24–26 and AT-41.** Verify five admissions and a sixth 429 with Retry-After, separate login and registration keys, normalization and IP isolation, malformed-attempt counting, the 60-second window, and no reset after success. Test lock acquisition failure and release on exceptions. Freeze admission time, step it backward until persisted expiry exceeds its permitted future bound, and verify sanitized failure, unchanged state and lock release. Use independent workers sharing a temporary rate directory to verify strict admission. Stall an owner between reading and persisting beyond the old five-second lease and verify that a contender times out. Cover process termination before and after persistence, corrupted counters, short writes, failed replacement, independent keys and stable lock-file identity.
+- **AT-29, AT-40 and AT-46.** Verify JSON without Accept, 404 and 405 with relevant headers, generic 500 under debug mode, and absence of test or diagnostic production routes. Verify both rendered responses and actual isolated log output omit synthetic password, confirmation, bearer, hash and SQL-binding sentinels.
+- **AT-47.** Exercise busy commit cleanup with separate SQLite connections. Check both Laravel and PDO state, successful rollback or connection discard after cleanup failure, bounded retries and exhaustion. Verify issuing the bearer only after commit and rechecking credentials and eligibility after reserving the writer. An ambiguous commit must not be retried.
+
+These subcases retain the existing top-level IDs and statuses. Batch C owns account creation and its write-path checks. Batch D owns real login issuance, the eligibility-aware guest check and the SQLite helper. Phase 3.6 owns complete application-level lifecycle race verification.
 
 ## Execution details
 

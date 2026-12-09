@@ -10,7 +10,7 @@ This document defines the interface, not implementation code. The specification 
 
 - Laravel base URL is `http://127.0.0.1:8000`. Flutter Web origin and the allowed local Web CORS origin are `http://localhost:3000`. Flutter Web uses `http://127.0.0.1:8000/api/v1`. Android emulator uses `http://10.0.2.2:8000/api/v1`. See architecture §14 for explicit PHP 8.3 and Flutter development commands. API connectivity and local HTTP configuration remain pending.
 - Send `Accept: application/json` on all calls; send `Content-Type: application/json` for JSON request bodies.
-- Protected endpoints require `Authorization: Bearer <access_token>` (Laravel Sanctum). Public calls omit this header. Never put credentials in URLs or logs.
+- Protected endpoints require `Authorization: Bearer <access_token>` (Laravel Sanctum). Clients omit this header on guest-only login and registration. Web session authentication does not establish an API identity. Never put credentials in URLs or logs.
 - Use HTTPS outside local development. Restrict CORS to configured origins, methods and headers; no credentialed cookies in bearer mode.
 - JSON keys use snake_case. IDs are positive integers; employee route IDs refer to `employees.id`, not `users.id`. Dates use `YYYY-MM-DD`; timestamps use ISO 8601 UTC. Booleans in JSON are actual booleans, not strings or integers.
 - Successful responses with bodies use a `data` envelope. List responses also include `meta` when summary enhancement is delivered. HTTP 204 has no body, not even an empty JSON object.
@@ -20,8 +20,8 @@ This document defines the interface, not implementation code. The specification 
 
 | Method | Path | Access | Success |
 |---|---|---|---|
-| POST | /auth/register | Public | 201 |
-| POST | /auth/login | Public | 200 |
+| POST | /auth/register | Guest only | 201 |
+| POST | /auth/login | Guest only | 200 |
 | GET | /auth/me | Authenticated | 200 |
 | POST | /auth/logout | Authenticated | 204 |
 | GET | /employees | Authenticated | 200 |
@@ -107,19 +107,30 @@ All listed resource fields are required and non-null. Never expose password, pas
 | department | Required nonblank trimmed string, max 100 characters |
 | designation | Required nonblank trimmed string, max 100 characters |
 | joining_date | Required real calendar date, exact YYYY-MM-DD, not later than backend UTC today |
-| password | Required string, minimum 8 characters, maximum 72 UTF-8 bytes, no trimming |
-| password_confirmation | Required on creation, exact match to password |
+| password | Required string, minimum 8 characters on creation, maximum 72 UTF-8 bytes. Reject U+0000 with 422. Preserve all other approved contents and whitespace exactly. |
+| password_confirmation | Required on creation. Preserve contents and whitespace and require an exact match to password. |
 | is_active | JSON boolean; admin creation optional, default true; admin PATCH optional |
 
 Required means non-null; PATCH fields are optional but must satisfy the same rules when supplied. Email update uniqueness excludes the target user only. Database uniqueness is authoritative, including concurrent requests. Password hashing uses Laravel Hash. Unknown input fields are rejected with 422, except explicitly forbidden privilege/ownership/derived fields which return 403. Registration rejects client-supplied status with 403. PATCH rejects any known field not authorized for the caller with 403; empty PATCH returns 422. Do not silently discard unauthorized fields. Invalid JSON returns 400. Require JSON object bodies for register/login/create/PATCH; invalid body shape returns 422. Login validates email syntax and nonempty password (maximum 72 bytes), not registration minimum length.
 
 ## 5. Authentication endpoints
 
-Sanctum bearer authentication is approved. Install the approved Sanctum dependency at Phase 3.3 after that checkpoint is authorized.
+Sanctum bearer authentication is approved. On these two guest-only endpoints, a valid bearer token for a currently eligible account returns 403. A missing, malformed, expired or revoked token, a token for an ineligible account, or a web session does not establish an API identity. The guest check makes no changes to accounts or tokens.
+
+Apply this order to both endpoints:
+
+1. Rate admission. Exhaustion returns 429 with `Retry-After`. Bounded inspection of the login email may derive the rate key and cannot return validation errors ahead of admission.
+2. Transport. Accept `application/json` and `application/*+json` with appropriate parameters, including `charset=UTF-8`. Missing or unsupported media types and empty, whitespace-only, malformed or invalid UTF-8 bodies return 400.
+3. Shape. Valid JSON must be an object. Arrays, scalars and null return 422. An empty object proceeds to field validation. Query parameters cannot supply body fields.
+4. Guest authorization. An eligible bearer-authenticated caller receives 403.
+5. Forbidden registration fields return 403. Unsupported JSON properties then return 422 with a fixed message under `errors.body`. Responses and logs do not reflect unsupported names or values. Missing or invalid permitted values return field-specific 422 errors after the key checks.
+6. The business operation runs after the preceding checks succeed.
+
+Login admits five attempts per 60-second window per normalized email and IP. Registration admits five per IP. The first admitted attempt starts the window. Successful, failed and malformed requests consume quota. Success leaves the counter intact. Malformed or nonstring login email uses a bounded invalid-email bucket per IP. Admission infrastructure failure, including a lock-acquisition timeout, corrupted state, or a storage or persistence failure, returns a sanitized 500. Admission is counted only after the updated counter is persisted. An admitted request remains counted if the worker exits before responding.
 
 ### 5.1 POST /auth/register
 
-Public; rate limit five attempts per minute per IP (configurable). Creates a user and employee atomically, assigns employee role and active status on server, generates employee code. No token issued. Registration redirects to Login.
+Guest only. Creates a user and employee atomically, assigns employee role and active status on server, generates employee code. No token issued. Registration redirects to Login.
 
 Request:
 
@@ -135,11 +146,11 @@ Request:
 }
 ```
 
-Success: 201 with UserIdentity envelope (§3.1). Failures: 400 malformed JSON; 403 forbidden fields (role, status, employee_code, user_id, deleted_at, id, derived fields); 422 invalid/missing fields or duplicate email; 429 rate limit; 500 unexpected failure. No partial records on failure. Self-reported employment information is unverified, intentionally accepted for this local assessment.
+Success: 201 with UserIdentity envelope (§3.1). Failures include 400 for malformed transport and 403 for an eligible bearer-authenticated caller or a forbidden key. Forbidden keys are `role`, `status`, `is_active`, `employee_code`, `user_id`, `employee_id`, `deleted_at`, `id`, `tenure_years`, `tenure_months`, and `is_long_serving`. The request example lists all permitted fields. Other keys, including server-managed `created_at`, `updated_at`, `email_verified_at` and `remember_token`, are unsupported and receive the sanitized 422 body error. Invalid shape, invalid or missing permitted values, and duplicate email return 422. Rate exhaustion returns 429, and an unexpected failure returns 500. No partial records on failure. Self-reported employment information is unverified, intentionally accepted for this local assessment.
 
 ### 5.2 POST /auth/login
 
-Public; rate limit five attempts per minute per normalized email/IP combination (configurable).
+Guest only. Apply the admission and guest authorization rules above.
 
 Request:
 
@@ -166,7 +177,7 @@ Success: 200.
 }
 ```
 
-Token lifetime: 24 hours from issuance. Only login returns the plaintext token. Super Admin has employee_id null. Inactive, deleted, missing-profile employee accounts and incorrect credentials return the same generic 401 message. Invalid request format/fields return 400/422; rate limit 429; unexpected failure 500. No token is issued for blocked accounts. Serialize issuance and status changes as necessary; middleware checks current account state on every protected request.
+Token lifetime: 24 hours from issuance. Only login returns the plaintext token. Super Admin has employee_id null. Inactive, deleted, missing-profile employee accounts and incorrect credentials return the same generic 401 message. Malformed transport returns 400, an eligible bearer-authenticated caller receives 403, invalid shape or fields return 422, rate exhaustion returns 429, and unexpected failure returns 500. No token is issued for blocked accounts. Serialize issuance and status changes as necessary; middleware checks current account state on every protected request.
 
 ### 5.3 GET /auth/me
 
@@ -282,11 +293,11 @@ Super Admin only; no body. UI requires confirmation. In one transaction mark ina
 
 ## 7. Error contract
 
-All API errors use JSON, never HTML redirects or stack traces. `message` is required; `errors` is present for 422 and maps field names to arrays of strings. Clients must not parse message text to determine behavior.
+All API errors use JSON even without an Accept header. Preserve relevant headers, including Allow and Retry-After. Unexpected failures use a generic 500 message regardless of debug mode. API responses and diagnostic logs exclude request credentials, Authorization headers, exception traces and sensitive SQL bindings. `message` is required; `errors` is present for 422 and maps field names to arrays of strings. Clients must not parse message text to determine behavior.
 
 | Status | Meaning | Flutter action |
 |---|---|---|
-| 400 | Malformed JSON | Show request error |
+| 400 | Malformed JSON or unsupported request media type | Show request error |
 | 401 | Invalid credentials or authentication/account state | Login: show generic error; protected: clear session and navigate to Login |
 | 403 | Forbidden action or field | Show permission error, preserve session |
 | 404 | Missing/deleted resource | Show unavailable record, refresh directory |
@@ -351,7 +362,7 @@ Android uses secure storage; Web keeps token in memory (reload requires login). 
 ## 10. Contract verification checklist
 
 - [ ] All nine endpoints match method, path, access and success status.
-- [ ] Public registration creates active employee and user atomically; no token returned.
+- [ ] Guest registration creates active employee and user atomically; no token returned.
 - [ ] Admin creation shares service, accepts initial status and preserves admin session.
 - [ ] Login returns identity, token and expiry; inactive/deleted/invalid credentials return generic 401.
 - [ ] Current token logout and all-token deactivation/deletion revocation are verified.
@@ -368,4 +379,4 @@ Android uses secure storage; Web keeps token in memory (reload requires login). 
 
 ## 11. Decisions and limitations
 
-Wire-level defaults introduced here: data envelope, access_token/token_type/expires_at/user keys, meta.summary keys, registration identity response, strict JSON booleans, literal query booleans, unknown-field rejection, 400/405 handling, authorization precedence, and keeping sessions after email change. D01–D09 approve the identified scope and authentication defaults. D10 approves the P1 department filter interface. P1 implementation requires verified relevant P0 functionality and separate developer authorization. Other wire choices retain their existing status. Rate limits, token lifetime and storage choices follow the approved defaults. Date conventions follow the specification. Public self-registration and visible employee emails are acceptable only for the fictional local assessment; real deployment needs identity verification and privacy review. No application code, endpoint execution, package compatibility or test results are claimed. Resolve any discrepancy with the specification before implementation and update the latest documents together.
+Wire-level defaults introduced here: data envelope, access_token/token_type/expires_at/user keys, meta.summary keys, registration identity response, strict JSON booleans, literal query booleans, unknown-field rejection, 400/405 handling, authorization precedence, and keeping sessions after email change. D01–D09 approve the identified scope and authentication defaults. D10 approves the P1 department filter interface. P1 implementation requires verified relevant P0 functionality and separate developer authorization. AUTH-D01–D06 and AUTH-R01–R09 govern the reconciled authentication behavior. Implementation and verification remain subject to their checkpoint gates. Other wire choices retain their existing status. Rate limits, token lifetime and storage choices follow the approved defaults. Date conventions follow the specification. Public self-registration and visible employee emails are acceptable only for the fictional local assessment; real deployment needs identity verification and privacy review. No application code, endpoint execution, package compatibility or test results are claimed. Resolve any discrepancy with the specification before implementation and update the latest documents together.
